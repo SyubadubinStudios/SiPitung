@@ -77,8 +77,10 @@ public struct EnemyAiComponent
     public EnemyKind Kind;
     public BossKind Boss;
     public AiActionType CurrentAction;
+    public CharacterAnimClip AnimClip;
     public float ActionTimer;
     public float AttackCooldown;
+    public float AttackAnimTimer;
     public float SpecialCooldown;
     public float AnimTime;
     public float StrafeSign;

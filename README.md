@@ -70,13 +70,13 @@ Pre-built self-contained installers are available on the **[GitHub Releases](htt
 
 | Platform | Native Installer | Portable / Scripted Installer |
 | :--- | :--- | :--- |
-| **Windows (x64)** | `SiPitung-v1.2.0-win-x64-Setup.exe` *(Inno Setup Wizard)* | `SiPitung-v1.2.0-win-x64-installer.zip` *(extract & run `Install-SiPitung.bat`)* |
-| **Linux (Ubuntu/Debian x64)** | `sipitung_1.2.0_amd64.deb` *(`sudo apt install ./sipitung_1.2.0_amd64.deb`)* | `SiPitung-v1.2.0-linux-x64-installer.tar.gz` *(extract & run `./install.sh`)* |
-| **macOS Apple Silicon (M1–M4)** | `SiPitung-v1.2.0-macos-arm64.dmg` *(drag `Si Pitung.app` to Applications)* | `SiPitung-v1.2.0-macos-arm64-installer.tar.gz` *(run `Install-SiPitung.command`)* |
-| **macOS Intel (x64)** | `SiPitung-v1.2.0-macos-x64.dmg` *(drag `Si Pitung.app` to Applications)* | `SiPitung-v1.2.0-macos-x64-installer.tar.gz` *(run `Install-SiPitung.command`)* |
-| **Dedicated Co-op Server** | `SiPitung-Server-v1.2.0-win-x64.zip` | `SiPitung-Server-v1.2.0-linux-x64.tar.gz` |
+| **Windows (x64)** | `SiPitung-v1.3.0-win-x64-Setup.exe` *(Inno Setup Wizard)* | `SiPitung-v1.3.0-win-x64-installer.zip` *(extract & run `Install-SiPitung.bat`)* |
+| **Linux (Ubuntu/Debian x64)** | `sipitung_1.3.0_amd64.deb` *(`sudo apt install ./sipitung_1.3.0_amd64.deb`)* | `SiPitung-v1.3.0-linux-x64-installer.tar.gz` *(extract & run `./install.sh`)* |
+| **macOS Apple Silicon (M1–M4)** | `SiPitung-v1.3.0-macos-arm64.dmg` *(drag `Si Pitung.app` to Applications)* | `SiPitung-v1.3.0-macos-arm64-installer.tar.gz` *(run `Install-SiPitung.command`)* |
+| **macOS Intel (x64)** | `SiPitung-v1.3.0-macos-x64.dmg` *(drag `Si Pitung.app` to Applications)* | `SiPitung-v1.3.0-macos-x64-installer.tar.gz` *(run `Install-SiPitung.command`)* |
+| **Dedicated Co-op Server** | `SiPitung-Server-v1.3.0-win-x64.zip` | `SiPitung-Server-v1.3.0-linux-x64.tar.gz` |
 
-> To package all platform releases locally from source, run `./installer/build-releases.ps1 -Version 1.2.0`.
+> To package all platform releases locally from source, run `./installer/build-releases.ps1 -Version 1.3.0`.
 
 ---
 

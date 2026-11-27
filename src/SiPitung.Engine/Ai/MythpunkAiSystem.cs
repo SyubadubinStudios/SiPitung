@@ -151,13 +151,15 @@ public sealed class MythpunkAiSystem
             {
                 hp.StaggerTimer -= dt;
                 ai.CurrentAction = AiActionType.Staggered;
+                ai.AnimClip = CharacterAnimClip.Stagger;
+                ai.AnimTime += dt;
                 vel.Linear.X *= 0.82f;
                 vel.Linear.Z *= 0.82f;
                 continue;
             }
 
-            ai.AnimTime += dt * (1.15f * speedMul);
             ai.AttackCooldown = MathF.Max(0f, ai.AttackCooldown - dt * speedMul);
+            ai.AttackAnimTimer = MathF.Max(0f, ai.AttackAnimTimer - dt);
             ai.SpecialCooldown = MathF.Max(0f, ai.SpecialCooldown - dt * speedMul);
             ai.ActionTimer = MathF.Max(0f, ai.ActionTimer - dt);
 
@@ -244,6 +246,7 @@ public sealed class MythpunkAiSystem
                         if (Vector3.DistanceSquared(transforms[k].Position, tr.Position) < 196f)
                             healths[k].Shield = MathF.Min(60f, healths[k].Shield + 25f);
                     }
+                    ai.AttackAnimTimer = 0.72f;
                     ai.SpecialCooldown = 6.5f;
                     break;
 
@@ -256,6 +259,7 @@ public sealed class MythpunkAiSystem
                         meleeDamageToPlayer += dmg;
                         meleeKnockbackToPlayer += dirToPlayer * 9.5f;
                         ai.AttackCooldown = ai.Boss != BossKind.None ? 0.95f : 1.15f;
+                        ai.AttackAnimTimer = 0.72f;
                     }
                     break;
 
@@ -276,6 +280,7 @@ public sealed class MythpunkAiSystem
                             spawnedEnemyProjectiles.Add((muzzle, shotDir, 24f + ai.Phase * 3f, ai.Boss != BossKind.None ? 14f : 9f, pCol));
                         }
                         ai.AttackCooldown = ai.Boss != BossKind.None ? MathF.Max(0.65f, 1.45f - ai.Phase * 0.25f) : 1.85f;
+                        ai.AttackAnimTimer = 0.76f;
                     }
                     break;
             }
@@ -296,6 +301,35 @@ public sealed class MythpunkAiSystem
             tr.Position = physics.ResolveCharacterMove(tr.Position, ref totalVel, tr.Radius, tr.Height, dt, out bool grounded);
             vel.Grounded = grounded;
             if (!vel.Flying) vel.Linear.Y = totalVel.Y;
+
+            // Select state-driven skeletal animation clip (Idle, Walk, Run, Jump, Attack, Stagger)
+            float horizSpeed = MathF.Sqrt(vel.Linear.X * vel.Linear.X + vel.Linear.Z * vel.Linear.Z);
+            CharacterAnimClip nextClip;
+            if (hp.IsGloryKillable)
+                nextClip = CharacterAnimClip.Stagger;
+            else if (ai.AttackAnimTimer > 0f || ai.CurrentAction == AiActionType.MeleeStrike)
+                nextClip = CharacterAnimClip.Attack;
+            else if ((!vel.Grounded && !vel.Flying && (MathF.Abs(vel.Linear.Y) > 1.4f || tr.Position.Y > 0.45f)) || ai.CurrentAction == AiActionType.LeapSlam)
+                nextClip = CharacterAnimClip.Jump;
+            else if (horizSpeed >= 6.4f)
+                nextClip = CharacterAnimClip.Run;
+            else if (horizSpeed >= 1.1f)
+                nextClip = CharacterAnimClip.Walk;
+            else
+                nextClip = CharacterAnimClip.Idle;
+
+            if (nextClip != ai.AnimClip && nextClip is CharacterAnimClip.Attack or CharacterAnimClip.Jump)
+                ai.AnimTime = 0f;
+            ai.AnimClip = nextClip;
+
+            float animSpeedMul = nextClip switch
+            {
+                CharacterAnimClip.Run => Math.Clamp(horizSpeed / 8.0f, 0.85f, 1.55f),
+                CharacterAnimClip.Walk => Math.Clamp(horizSpeed / 5.5f, 0.75f, 1.35f),
+                CharacterAnimClip.Attack => 1.15f * speedMul,
+                _ => 1.0f * speedMul
+            };
+            ai.AnimTime += dt * animSpeedMul;
         }
     }
 

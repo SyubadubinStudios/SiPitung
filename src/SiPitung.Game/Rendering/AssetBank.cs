@@ -206,15 +206,10 @@ public sealed class AssetBank : IFmodAudioAdapter, IDisposable
         }
     }
 
-    public unsafe void ApplySiPitungSkeletalFrame(float animTime)
+    public unsafe void ApplySiPitungSkeletalFrame(CharacterAnimClip clip, float animTime)
     {
         if (ModelSiPitung.BoneCount <= 0 || _siPitungAnimPtr == IntPtr.Zero) return;
-        ModelAnimation* anims = (ModelAnimation*)_siPitungAnimPtr;
-        if (anims[0].FrameCount > 1 && anims[0].BoneCount == ModelSiPitung.BoneCount)
-        {
-            int frame = Math.Abs((int)(animTime * 24f)) % anims[0].FrameCount;
-            Raylib.UpdateModelAnimation(ModelSiPitung, anims[0], frame);
-        }
+        ApplyNamedClip(ModelSiPitung, (ModelAnimation*)_siPitungAnimPtr, _siPitungAnimCount, clip, animTime);
     }
 
     private unsafe void LoadRiggedEnemy(EnemyKind kind, string relPath)
@@ -245,26 +240,71 @@ public sealed class AssetBank : IFmodAudioAdapter, IDisposable
         }
     }
 
-    public unsafe void ApplyEnemySkeletalFrame(EnemyKind kind, Model model, float animTime)
+    public unsafe void ApplyEnemySkeletalFrame(EnemyKind kind, Model model, CharacterAnimClip clip, float animTime)
     {
         if (model.BoneCount <= 0 || !_enemyAnimPtrs.TryGetValue(kind, out IntPtr ptr) || ptr == IntPtr.Zero) return;
-        ModelAnimation* anims = (ModelAnimation*)ptr;
-        if (anims[0].FrameCount > 1 && anims[0].BoneCount == model.BoneCount)
-        {
-            int frame = Math.Abs((int)(animTime * 24f)) % anims[0].FrameCount;
-            Raylib.UpdateModelAnimation(model, anims[0], frame);
-        }
+        ApplyNamedClip(model, (ModelAnimation*)ptr, _enemyAnimCounts[kind], clip, animTime);
     }
 
-    public unsafe void ApplyBossSkeletalFrame(BossKind boss, Model model, float animTime)
+    public unsafe void ApplyBossSkeletalFrame(BossKind boss, Model model, CharacterAnimClip clip, float animTime)
     {
         if (model.BoneCount <= 0 || !_bossAnimPtrs.TryGetValue(boss, out IntPtr ptr) || ptr == IntPtr.Zero) return;
-        ModelAnimation* anims = (ModelAnimation*)ptr;
-        if (anims[0].FrameCount > 1 && anims[0].BoneCount == model.BoneCount)
+        ApplyNamedClip(model, (ModelAnimation*)ptr, _bossAnimCounts[boss], clip, animTime);
+    }
+
+    private static unsafe void ApplyNamedClip(Model model, ModelAnimation* anims, int count, CharacterAnimClip clip, float animTime)
+    {
+        if (anims == null || count <= 0) return;
+        int idx = FindClipIndex(anims, count, clip);
+        ref ModelAnimation anim = ref anims[idx];
+        if (anim.FrameCount <= 1 || anim.BoneCount != model.BoneCount) return;
+
+        // Raylib 5.5 cgltf resamples glTF animation tracks to 60 samples/sec internally.
+        float fps = clip switch
         {
-            int frame = Math.Abs((int)(animTime * 24f)) % anims[0].FrameCount;
-            Raylib.UpdateModelAnimation(model, anims[0], frame);
+            CharacterAnimClip.Idle => 52f,
+            CharacterAnimClip.Walk => 62f,
+            CharacterAnimClip.Run => 72f,
+            CharacterAnimClip.Jump => 60f,
+            CharacterAnimClip.Attack => 68f,
+            CharacterAnimClip.Stagger => 56f,
+            _ => 60f
+        };
+
+        int frame = Math.Abs((int)(animTime * fps)) % anim.FrameCount;
+        Raylib.UpdateModelAnimation(model, anim, frame);
+    }
+
+    private static unsafe int FindClipIndex(ModelAnimation* anims, int count, CharacterAnimClip clip)
+    {
+        ReadOnlySpan<byte> needle = clip switch
+        {
+            CharacterAnimClip.Idle => "Idle"u8,
+            CharacterAnimClip.Walk => "Walk"u8,
+            CharacterAnimClip.Run => "Run"u8,
+            CharacterAnimClip.Jump => "Jump"u8,
+            CharacterAnimClip.Attack => "Attack"u8,
+            CharacterAnimClip.Stagger => "Stagger"u8,
+            _ => "Idle"u8
+        };
+
+        for (int i = 0; i < count; i++)
+        {
+            sbyte* raw = anims[i].Name;
+            bool match = true;
+            for (int c = 0; c < needle.Length; c++)
+            {
+                if (raw[c] != (sbyte)needle[c])
+                {
+                    match = false;
+                    break;
+                }
+            }
+            if (match && raw[needle.Length] == 0)
+                return i;
         }
+        int fallback = (int)clip;
+        return fallback < count ? fallback : 0;
     }
 
     public Texture2D GetArenaSkybox(ArenaId arena) => arena switch

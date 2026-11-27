@@ -280,4 +280,48 @@ public sealed class EngineAndGameplayTests
         Assert.Equal(2, state.WaveNumber);
         Assert.Single(dir.ListSessions());
     }
+
+    [Fact]
+    public void AiSystem_DrivesDistinctAnimationClips_ForRunJumpAttackAndStagger()
+    {
+        using var world = new EcsWorld(64);
+        using var physics = new MythpunkPhysicsWorld();
+        physics.RebuildArenaGeometry(46f, ReadOnlySpan<ArenaBoxObstacle>.Empty);
+        var ai = new MythpunkAiSystem();
+        var projs = new List<(Vector3, Vector3, float, float, Vector3)>();
+
+        // 1. Running / Advancing enemy at mid-range
+        var runner = world.Spawn(ComponentMask.Transform | ComponentMask.Velocity | ComponentMask.Health | ComponentMask.Enemy);
+        world.Transforms[runner.Index] = new TransformComponent { Position = new Vector3(0, 0, -14f), Scale = Vector3.One, Radius = 0.9f, Height = 2.4f };
+        world.Healths[runner.Index] = new HealthComponent { Current = 240f, Max = 240f };
+        world.Enemies[runner.Index] = new EnemyAiComponent { Kind = EnemyKind.Genderuwo, CurrentAction = AiActionType.Advance, ActionTimer = 1.0f, SpecialCooldown = 5f, StrafeSign = 1f };
+
+        // 2. Airborne leaping enemy (LeapSlam)
+        var leaper = world.Spawn(ComponentMask.Transform | ComponentMask.Velocity | ComponentMask.Health | ComponentMask.Enemy);
+        world.Transforms[leaper.Index] = new TransformComponent { Position = new Vector3(4f, 0, -10f), Scale = Vector3.One, Radius = 0.9f, Height = 2.4f };
+        world.Healths[leaper.Index] = new HealthComponent { Current = 240f, Max = 240f };
+        world.Enemies[leaper.Index] = new EnemyAiComponent { Kind = EnemyKind.PocongBerserk, CurrentAction = AiActionType.LeapSlam, ActionTimer = 0.5f, StrafeSign = 1f };
+
+        // 3. Melee attacking enemy at close range
+        var attacker = world.Spawn(ComponentMask.Transform | ComponentMask.Velocity | ComponentMask.Health | ComponentMask.Enemy);
+        world.Transforms[attacker.Index] = new TransformComponent { Position = new Vector3(-1f, 0, -1.8f), Scale = Vector3.One, Radius = 0.9f, Height = 2.4f };
+        world.Healths[attacker.Index] = new HealthComponent { Current = 240f, Max = 240f };
+        world.Enemies[attacker.Index] = new EnemyAiComponent { Kind = EnemyKind.ButoIjo, CurrentAction = AiActionType.MeleeStrike, ActionTimer = 0.5f, StrafeSign = 1f };
+
+        // 4. Staggered Glory-Killable enemy
+        var staggered = world.Spawn(ComponentMask.Transform | ComponentMask.Velocity | ComponentMask.Health | ComponentMask.Enemy);
+        world.Transforms[staggered.Index] = new TransformComponent { Position = new Vector3(-6f, 0, -8f), Scale = Vector3.One, Radius = 0.9f, Height = 2.4f };
+        world.Healths[staggered.Index] = new HealthComponent { Current = 40f, Max = 240f, StaggerTimer = 2.0f };
+        world.Enemies[staggered.Index] = new EnemyAiComponent { Kind = EnemyKind.Genderuwo, StrafeSign = 1f };
+
+        float dmg = 0f;
+        Vector3 kb = Vector3.Zero;
+        ai.Update(world, physics, Vector3.Zero, 50f, false, 0.016f, projs, ref dmg, ref kb);
+
+        Assert.Equal(CharacterAnimClip.Run, world.Enemies[runner.Index].AnimClip);
+        Assert.Equal(CharacterAnimClip.Jump, world.Enemies[leaper.Index].AnimClip);
+        Assert.Equal(CharacterAnimClip.Attack, world.Enemies[attacker.Index].AnimClip);
+        Assert.Equal(CharacterAnimClip.Stagger, world.Enemies[staggered.Index].AnimClip);
+        Assert.True(File.Exists(Path.Combine(SiPitung.Game.Rendering.AssetBank.DiscoverAssetRoot(), "models", "chr_si_pitung.glb")));
+    }
 }

@@ -153,6 +153,9 @@ public sealed class CombatSession : IDisposable
     public Vector3 CompanionPos;
     public float CompanionYaw;
     public float CompanionFireTimer;
+    public CharacterAnimClip CompanionAnimClip = CharacterAnimClip.Idle;
+    public float CompanionAnimTime;
+    private float _companionAttackAnimTimer;
     public ConcurrentDictionary<string, PlayerSyncState> RemotePlayers { get; } = new();
     private HubConnection? _hubConnection;
     private float _netSyncTimer;
@@ -1440,10 +1443,13 @@ public sealed class CombatSession : IDisposable
     private void StepCompanionAi(float dt)
     {
         if (!CompanionActive) return;
-        // Bang Ji'ih circles near Pitung & fires twin brass pistols at closest demon!
+        // Bang Ji'ih circles near Pitung & fires twin brass pistols at closest demon with state-driven animations!
+        Vector3 prevPos = CompanionPos;
         Vector3 desired = PlayerPos + new Vector3(-4.5f, 0f, -3.5f);
         CompanionPos = Vector3.Lerp(CompanionPos, new Vector3(desired.X, 0f, desired.Z), dt * 2.5f);
+        float moveSpeed = Vector3.Distance(CompanionPos, prevPos) / MathF.Max(dt, 0.001f);
         CompanionFireTimer -= dt;
+        _companionAttackAnimTimer = MathF.Max(0f, _companionAttackAnimTimer - dt);
 
         var masks = World.Masks;
         int targetIdx = -1;
@@ -1462,12 +1468,19 @@ public sealed class CombatSession : IDisposable
             if (CompanionFireTimer <= 0f)
             {
                 CompanionFireTimer = 0.65f;
+                _companionAttackAnimTimer = 0.55f;
+                CompanionAnimTime = 0f;
                 Vector3 muzzle = CompanionPos + Vector3.UnitY * 1.45f;
                 Vector3 ePos = World.Transforms[targetIdx].Position + Vector3.UnitY * 1.2f;
                 Vfx.SpawnLightningArc(muzzle, ePos, new Color(235, 185, 55, 255), 0.12f);
                 DamageEntity(targetIdx, 24f, 0.25f, new Color(235, 185, 55, 255));
             }
         }
+
+        CompanionAnimClip = _companionAttackAnimTimer > 0f
+            ? CharacterAnimClip.Attack
+            : (moveSpeed >= 5.5f ? CharacterAnimClip.Run : (moveSpeed >= 0.8f ? CharacterAnimClip.Walk : CharacterAnimClip.Idle));
+        CompanionAnimTime += dt;
     }
 
     private void DealAreaDamage(Vector3 center, float radius, float maxDamage, float stagger, Color fxCol)

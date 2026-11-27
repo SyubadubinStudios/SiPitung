@@ -76,6 +76,16 @@ public enum GameModeKind : byte
     BossRush = 2
 }
 
+public enum CharacterAnimClip : byte
+{
+    Idle = 0,
+    Walk = 1,
+    Run = 2,
+    Jump = 3,
+    Attack = 4,
+    Stagger = 5
+}
+
 public readonly record struct PlayerSyncState(
     string PlayerId,
     string Callsign,
@@ -114,5 +124,5 @@ public static class StudioMetadata
     public const string StudioName = "Syubadubin Studios";
     public const string AttributionId = "Dibuat oleh Ariana Mischa Fadhila dari Syubadubin Studios";
     public const string AttributionEn = "Created by Ariana Mischa Fadhila from Syubadubin Studios";
-    public const string Version = "1.2.0 (.NET 10 + Rodin 3D)";
+    public const string Version = "1.3.0 (.NET 10 + Rodin 3D Pro-Rig)";
 }

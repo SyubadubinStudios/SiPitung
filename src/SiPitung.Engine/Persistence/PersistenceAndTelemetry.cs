@@ -181,8 +181,8 @@ public sealed class SaveRepository : IDisposable
 /// </summary>
 public static class EngineTelemetry
 {
-    public static readonly ActivitySource ActivitySource = new("SyubadubinStudios.SiPitung.Engine", "1.3.1");
-    public static readonly Meter Meter = new("SyubadubinStudios.SiPitung.Metrics", "1.3.1");
+    public static readonly ActivitySource ActivitySource = new("SyubadubinStudios.SiPitung.Engine", "1.3.2");
+    public static readonly Meter Meter = new("SyubadubinStudios.SiPitung.Metrics", "1.3.2");
     public static readonly Counter<long> KillsCounter = Meter.CreateCounter<long>("sipitung.combat.kills");
     public static readonly Counter<long> GloryKillsCounter = Meter.CreateCounter<long>("sipitung.combat.glory_kills");
     public static readonly Counter<long> SpiritsCapturedCounter = Meter.CreateCounter<long>("sipitung.combat.spirits_captured");

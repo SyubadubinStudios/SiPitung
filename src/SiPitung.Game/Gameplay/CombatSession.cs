@@ -90,6 +90,7 @@ public sealed class CombatSession : IDisposable
     public Color AimPromptColor { get; private set; } = Color.White;
     public float HitmarkerTimer { get; private set; }
     public bool HitmarkerIsKill { get; private set; }
+    private float _hitBeepCooldown;
     public float LastDamageYawRad { get; private set; }
     public float DamageDirTimer { get; private set; }
     private readonly KillFeedItem[] _killFeed = new KillFeedItem[4];
@@ -444,6 +445,7 @@ public sealed class CombatSession : IDisposable
         MissionBriefingTimer = MathF.Max(0f, MissionBriefingTimer - rawDt);
         _jumpPadCooldown = MathF.Max(0f, _jumpPadCooldown - rawDt);
         HitmarkerTimer = MathF.Max(0f, HitmarkerTimer - rawDt);
+        _hitBeepCooldown = MathF.Max(0f, _hitBeepCooldown - rawDt);
         DamageDirTimer = MathF.Max(0f, DamageDirTimer - rawDt);
         for (int k = 0; k < _killFeed.Length; k++)
             if (_killFeed[k].Timer > 0f) _killFeed[k].Timer = MathF.Max(0f, _killFeed[k].Timer - rawDt);
@@ -745,7 +747,8 @@ public sealed class CombatSession : IDisposable
 
         FireTimer = spec.FireInterval;
         WeaponKick = 1.0f;
-        _assets.PlaySfx(spec.SfxKey, 0.96f + (MatchElapsedSec % 0.09f), 0.9f);
+        float pitchJitter = 0.96f + ((MathF.Sin(MatchElapsedSec * 173.3f) * 0.5f + 0.5f) * 0.08f);
+        _assets.PlaySfx(spec.SfxKey, pitchJitter, 0.96f);
 
         Vector3 eye = PlayerPos + new Vector3(0f, 1.55f, 0f);
         Vector3 fwd = GetForwardVector();
@@ -1241,6 +1244,7 @@ public sealed class CombatSession : IDisposable
                             Color c = new((byte)(pr.ColorRgb.X * 255), (byte)(pr.ColorRgb.Y * 255), (byte)(pr.ColorRgb.Z * 255), (byte)255);
                             DealAreaDamage(tr.Position, pr.SplashRadius, pr.Damage, stagger: 1.2f, c);
                             Vfx.SpawnBatikShockwave(tr.Position, c, pr.SplashRadius, 0.42f);
+                            _assets.PlaySpatialSfx("sfx_explosion_heavy", PlayerPos, GetFlatForward(), tr.Position, 0.86f);
                         }
                         World.QueueDestroy(i);
                         continue;
@@ -1253,6 +1257,7 @@ public sealed class CombatSession : IDisposable
                     Color c = new((byte)(pr.ColorRgb.X * 255), (byte)(pr.ColorRgb.Y * 255), (byte)(pr.ColorRgb.Z * 255), (byte)255);
                     DealAreaDamage(tr.Position, pr.SplashRadius, pr.Damage, stagger: 1.2f, c);
                     Vfx.SpawnBatikShockwave(tr.Position, c, pr.SplashRadius, 0.42f);
+                    _assets.PlaySpatialSfx("sfx_explosion_heavy", PlayerPos, GetFlatForward(), tr.Position, 0.86f);
                     World.QueueDestroy(i);
                     continue;
                 }
@@ -1273,6 +1278,7 @@ public sealed class CombatSession : IDisposable
                             {
                                 DealAreaDamage(tr.Position, pr.SplashRadius, pr.Damage, stagger: 1.3f, c);
                                 Vfx.SpawnBatikShockwave(tr.Position, c, pr.SplashRadius, 0.42f);
+                                _assets.PlaySpatialSfx("sfx_explosion_heavy", PlayerPos, GetFlatForward(), tr.Position, 0.88f);
                             }
                             else
                             {
@@ -1551,6 +1557,7 @@ public sealed class CombatSession : IDisposable
         hp.HitFlashTimer = 0.11f;
         HitmarkerTimer = 0.16f;
         HitmarkerIsKill = false;
+        float rawDamage = damage;
         if (hp.Shield > 0f)
         {
             float absorbed = MathF.Min(hp.Shield, damage);
@@ -1558,6 +1565,14 @@ public sealed class CombatSession : IDisposable
             damage -= absorbed * 0.7f;
         }
         hp.Current -= damage;
+
+        // Quake III Arena signature damage-scaled hit confirmation beep (lower chunky pitch on heavy blasts, crisp high ping on frags!)
+        if (_hitBeepCooldown <= 0f && !wasGloryKill && !wasSpiritCapture)
+        {
+            float beepPitch = hp.Current <= 0f ? 1.28f : (rawDamage >= 95f ? 0.76f : (rawDamage >= 45f ? 0.94f : 1.10f));
+            _assets.PlaySfx("sfx_hit_beep", beepPitch, hp.Current <= 0f ? 0.62f : 0.48f);
+            _hitBeepCooldown = 0.048f;
+        }
 
         Vector3 pos = World.Transforms[idx].Position + new Vector3(0f, World.Transforms[idx].Height * 0.6f, 0f);
         Vfx.EmitBurst(pos, fxCol, new Color(220, 35, 25, 255), 8, 9f, 0.11f, 0.32f, gravity: true);

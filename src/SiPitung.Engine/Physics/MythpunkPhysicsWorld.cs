@@ -109,6 +109,7 @@ public sealed class MythpunkPhysicsWorld : IDisposable
     private readonly GibFragment[] _gibs = new GibFragment[256];
     private int _gibCursor;
     public float ArenaHalfExtent { get; private set; } = 46f;
+    public const float MaxArenaCeilingY = 14.5f;
 
     private struct SimpleNarrowPhaseCallbacks : INarrowPhaseCallbacks
     {
@@ -348,9 +349,14 @@ public sealed class MythpunkPhysicsWorld : IDisposable
             }
         }
 
-        // Final strict inner-arena clamp so no obstacle push can ever eject an entity outside the perimeter walls!
+        // Final strict inner-arena & vertical ceiling clamp so no entity can ever escape outside walls or into the sky!
         next.X = Math.Clamp(next.X, -bound, bound);
         next.Z = Math.Clamp(next.Z, -bound, bound);
+        if (next.Y > MaxArenaCeilingY)
+        {
+            next.Y = MaxArenaCeilingY;
+            if (velocity.Y > 0f) velocity.Y = 0f;
+        }
 
         const float groundSnapEpsilon = 0.04f;
         if (next.Y <= floorY + groundSnapEpsilon && velocity.Y <= 0f)

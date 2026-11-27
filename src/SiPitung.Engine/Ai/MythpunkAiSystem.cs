@@ -152,10 +152,15 @@ public sealed class MythpunkAiSystem
             if (hp.FreezeTimer > 0f)
             {
                 hp.FreezeTimer -= dt;
-                vel.Linear *= 0.85f;
+                vel.Knockback *= MathF.Max(0f, 1f - 7.5f * dt);
+                vel.Linear.X *= 0.85f;
+                vel.Linear.Z *= 0.85f;
+                if (!vel.Flying) vel.Linear.Y -= 24f * dt;
+                else vel.Linear.Y *= 0.85f;
                 Vector3 fVel = vel.Linear + vel.Knockback;
                 tr.Position = physics.ResolveCharacterMove(tr.Position, ref fVel, tr.Radius, tr.Height, dt, out bool fGrounded);
                 vel.Grounded = fGrounded;
+                if (!vel.Flying) vel.Linear.Y = fVel.Y;
                 continue;
             }
             if (hp.StaggerTimer > 0f)
@@ -164,6 +169,7 @@ public sealed class MythpunkAiSystem
                 ai.CurrentAction = AiActionType.Staggered;
                 ai.AnimClip = CharacterAnimClip.Stagger;
                 ai.AnimTime += dt;
+                vel.Knockback *= MathF.Max(0f, 1f - 7.5f * dt);
                 vel.Linear.X *= 0.82f;
                 vel.Linear.Z *= 0.82f;
                 if (!vel.Flying) vel.Linear.Y -= 24f * dt;
@@ -241,23 +247,28 @@ public sealed class MythpunkAiSystem
                     break;
 
                 case AiActionType.PhaseBlink:
-                    // Kuntilanak ghostly blink side-step — clamped safely inside arena & outside solid pillars!
+                    // Kuntilanak ghostly blink side-step — one-shot teleport clamped safely inside arena & outside solid pillars!
                     Vector3 blinkTarget = tr.Position + right * (ai.StrafeSign * 5.5f) + dirToPlayer * 2.5f;
                     tr.Position = physics.FindSafePosition(blinkTarget, tr.Radius, tr.Height);
                     ai.StrafeSign = -ai.StrafeSign;
                     ai.SpecialCooldown = 4.2f;
+                    ai.CurrentAction = AiActionType.Advance;
+                    ai.ActionTimer = 0.35f;
                     break;
 
                 case AiActionType.LeapSlam:
-                    vel.Linear.X = dirToPlayer.X * (moveSpeed * 2.15f);
-                    vel.Linear.Z = dirToPlayer.Z * (moveSpeed * 2.15f);
-                    if (!vel.Flying) vel.Linear.Y = 9.5f;
+                    // One-shot leaping impulse — immediately transitions back to Advance so gravity pulls the enemy cleanly to the floor!
+                    vel.Linear.X = dirToPlayer.X * (moveSpeed * 1.95f);
+                    vel.Linear.Z = dirToPlayer.Z * (moveSpeed * 1.95f);
+                    if (!vel.Flying && (vel.Grounded || tr.Position.Y <= 0.25f))
+                        vel.Linear.Y = 9.2f;
                     ai.SpecialCooldown = ai.Boss != BossKind.None ? 3.4f : 4.8f;
-                    ai.ActionTimer = 0.65f;
+                    ai.CurrentAction = AiActionType.Advance;
+                    ai.ActionTimer = 0.55f;
                     break;
 
                 case AiActionType.ShieldAllies:
-                    // Wewe Gombel empowers nearby spirits with astral shield!
+                    // Wewe Gombel empowers nearby spirits with astral shield (one-shot cast per cooldown)!
                     for (int k = 0; k < masks.Length; k++)
                     {
                         if ((masks[k] & ComponentMask.Enemy) == 0) continue;
@@ -266,6 +277,8 @@ public sealed class MythpunkAiSystem
                     }
                     ai.AttackAnimTimer = 0.72f;
                     ai.SpecialCooldown = 6.5f;
+                    ai.CurrentAction = AiActionType.Flank;
+                    ai.ActionTimer = 0.45f;
                     break;
 
                 case AiActionType.MeleeStrike:
@@ -312,7 +325,7 @@ public sealed class MythpunkAiSystem
             else
             {
                 float hoverTarget = 1.35f + MathF.Sin(ai.AnimTime * 2.4f) * 0.35f;
-                vel.Linear.Y = (hoverTarget - tr.Position.Y) * 4.5f;
+                vel.Linear.Y = Math.Clamp((hoverTarget - tr.Position.Y) * 4.5f, -12f, 12f);
             }
 
             Vector3 totalVel = vel.Linear + vel.Knockback;

@@ -66,12 +66,15 @@ public sealed class AssetBank : IFmodAudioAdapter, IDisposable
     public Model ModelSkyDome { get; private set; }
     public Model ModelArenaCube { get; private set; }
 
-    // Audio
+    // Audio (Polyphonic 5-Voice Round-Robin Sound Alias Pools for zero-cutoff rapid-fire Quake-style SFX!)
+    private const int SfxAliasVoices = 4;
     private bool _audioInitialized;
     private Music _musicAmbient;
     private Music _musicCombat;
     private Music _musicBoss;
     private readonly Dictionary<string, Sound> _sfx = new();
+    private readonly Dictionary<string, Sound[]> _sfxPools = new();
+    private readonly Dictionary<string, int> _sfxPoolCursor = new();
     private float _combatIntensity;
     private bool _bossActive;
     public float MasterVolume { get; set; } = 0.85f;
@@ -350,7 +353,14 @@ public sealed class AssetBank : IFmodAudioAdapter, IDisposable
             foreach (string file in Directory.GetFiles(Path.Combine(audioDir, "sfx"), "*.wav"))
             {
                 string key = Path.GetFileNameWithoutExtension(file);
-                _sfx[key] = Raylib.LoadSound(file);
+                Sound master = Raylib.LoadSound(file);
+                _sfx[key] = master;
+                Sound[] pool = new Sound[1 + SfxAliasVoices];
+                pool[0] = master;
+                for (int v = 0; v < SfxAliasVoices; v++)
+                    pool[1 + v] = Raylib.LoadSoundAlias(master);
+                _sfxPools[key] = pool;
+                _sfxPoolCursor[key] = 0;
             }
             string voiceDir = Path.Combine(audioDir, "voice");
             if (Directory.Exists(voiceDir))
@@ -358,7 +368,10 @@ public sealed class AssetBank : IFmodAudioAdapter, IDisposable
                 foreach (string file in Directory.GetFiles(voiceDir, "*.wav"))
                 {
                     string key = Path.GetFileNameWithoutExtension(file);
-                    _sfx[key] = Raylib.LoadSound(file);
+                    Sound master = Raylib.LoadSound(file);
+                    _sfx[key] = master;
+                    _sfxPools[key] = [master];
+                    _sfxPoolCursor[key] = 0;
                 }
             }
         }
@@ -372,9 +385,23 @@ public sealed class AssetBank : IFmodAudioAdapter, IDisposable
     public Model GetEnemyModel(EnemyKind kind) => _enemyModels[kind];
     public Model GetBossModel(BossKind kind) => _bossModels.TryGetValue(kind, out var m) ? m : _bossModels[BossKind.SangKalaNusantara];
 
+    private bool TryAcquireSfxVoice(string key, out Sound voice)
+    {
+        if (!_audioInitialized || !_sfxPools.TryGetValue(key, out Sound[]? pool) || pool.Length == 0)
+        {
+            voice = default;
+            return false;
+        }
+        int cursor = _sfxPoolCursor[key];
+        voice = pool[cursor];
+        _sfxPoolCursor[key] = (cursor + 1) % pool.Length;
+        return true;
+    }
+
     public void PlaySfx(string key, float pitch = 1.0f, float volumeScale = 0.85f)
     {
-        if (!_audioInitialized || !_sfx.TryGetValue(key, out var snd)) return;
+        if (!TryAcquireSfxVoice(key, out Sound snd)) return;
+        Raylib.SetSoundPan(snd, 0.5f);
         Raylib.SetSoundPitch(snd, pitch);
         Raylib.SetSoundVolume(snd, Math.Clamp(MasterVolume * volumeScale, 0f, 1f));
         Raylib.PlaySound(snd);
@@ -391,13 +418,14 @@ public sealed class AssetBank : IFmodAudioAdapter, IDisposable
 
     public void PlaySpatialSfx(string key, Vector3 listenerPos, Vector3 listenerForward, Vector3 sourcePos, float baseVol = 0.85f)
     {
-        if (!_audioInitialized || !_sfx.TryGetValue(key, out var snd)) return;
+        if (!TryAcquireSfxVoice(key, out Sound snd)) return;
         Vector3 delta = sourcePos - listenerPos;
         float dist = delta.Length();
         float atten = Math.Clamp(1f - dist / 52f, 0.05f, 1f);
         Vector3 right = Vector3.Normalize(Vector3.Cross(listenerForward, Vector3.UnitY));
         float pan = dist > 0.1f ? 0.5f - Vector3.Dot(delta / dist, right) * 0.42f : 0.5f;
 
+        Raylib.SetSoundPitch(snd, 1.0f);
         Raylib.SetSoundPan(snd, Math.Clamp(pan, 0.05f, 0.95f));
         Raylib.SetSoundVolume(snd, Math.Clamp(MasterVolume * baseVol * atten, 0f, 1f));
         Raylib.PlaySound(snd);
@@ -518,6 +546,11 @@ public sealed class AssetBank : IFmodAudioAdapter, IDisposable
         }
         if (_audioInitialized)
         {
+            foreach (var pool in _sfxPools.Values)
+            {
+                for (int v = 1; v < pool.Length; v++)
+                    Raylib.UnloadSoundAlias(pool[v]);
+            }
             foreach (var s in _sfx.Values) Raylib.UnloadSound(s);
             Raylib.UnloadMusicStream(_musicAmbient);
             Raylib.UnloadMusicStream(_musicCombat);

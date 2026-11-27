@@ -107,6 +107,13 @@ public sealed class EngineAndGameplayTests
             GamelanMetalSynth.EnsureAllAudioAssets(tempDir);
             Assert.True(File.Exists(Path.Combine(tempDir, "music", "stem_combat_metal.wav")));
             Assert.True(File.Exists(Path.Combine(tempDir, "sfx", "sfx_naga_ultimate.wav")));
+            Assert.True(File.Exists(Path.Combine(tempDir, "sfx", "sfx_bambu_rail.wav")));
+            Assert.True(File.Exists(Path.Combine(tempDir, "sfx", "sfx_explosion_heavy.wav")));
+            Assert.True(File.Exists(Path.Combine(tempDir, "sfx", "sfx_hit_beep.wav")));
+            // Verify stereo 44.1 kHz Quake-style mastered weapon WAV header (channels = 2)
+            byte[] railHeader = File.ReadAllBytes(Path.Combine(tempDir, "sfx", "sfx_bambu_rail.wav"));
+            Assert.Equal(2, BitConverter.ToInt16(railHeader, 22));
+            Assert.Equal(44100, BitConverter.ToInt32(railHeader, 24));
 
             string dbPath = Path.Combine(tempDir, "test_save.db");
             using (var repo = new SaveRepository(dbPath))
@@ -369,5 +376,72 @@ public sealed class EngineAndGameplayTests
         Vector3 badVel = new(float.NaN, 0f, 0f);
         Vector3 recovered = physics.ResolveCharacterMove(new Vector3(float.NaN, 0f, 0f), ref badVel, 0.8f, 2.2f, 0.016f, out _);
         Assert.True(float.IsFinite(recovered.X) && float.IsFinite(recovered.Y) && float.IsFinite(recovered.Z));
+    }
+
+    [Fact]
+    public void LeapSlam_LandsBackOnGroundAndNeverFliesIntoSky_AndOneShotActionsDoNotLoop()
+    {
+        using var world = new EcsWorld(64);
+        using var physics = new MythpunkPhysicsWorld();
+        physics.RebuildArenaGeometry(46f, ReadOnlySpan<ArenaBoxObstacle>.Empty);
+        var ai = new MythpunkAiSystem();
+        var projs = new List<(Vector3, Vector3, float, float, Vector3)>();
+
+        // Spawn all 3 leaping grounded archetypes from Kota Tua Batavia Wave 1 (Genderuwo, ButoIjo, PocongBerserk)
+        EnemyKind[] leapers = [EnemyKind.Genderuwo, EnemyKind.ButoIjo, EnemyKind.PocongBerserk];
+        int[] leaperIndices = new int[leapers.Length];
+        for (int i = 0; i < leapers.Length; i++)
+        {
+            var e = world.Spawn(ComponentMask.Transform | ComponentMask.Velocity | ComponentMask.Health | ComponentMask.Enemy);
+            leaperIndices[i] = e.Index;
+            world.Transforms[e.Index] = new TransformComponent { Position = new Vector3((i - 1) * 6f, 0f, -11f), Scale = Vector3.One, Radius = 0.85f, Height = 2.4f };
+            world.Velocities[e.Index] = new VelocityComponent { Grounded = true, Flying = false };
+            world.Healths[e.Index] = new HealthComponent { Current = 240f, Max = 240f };
+            world.Enemies[e.Index] = new EnemyAiComponent { Kind = leapers[i], CurrentAction = AiActionType.LeapSlam, ActionTimer = 0.5f, StrafeSign = 1f };
+        }
+
+        // Also spawn Wewe Gombel casting ShieldAllies to verify one-shot action transition (no per-frame shield spam!)
+        var wewe = world.Spawn(ComponentMask.Transform | ComponentMask.Velocity | ComponentMask.Health | ComponentMask.Enemy);
+        world.Transforms[wewe.Index] = new TransformComponent { Position = new Vector3(0f, 0f, -12f), Scale = Vector3.One, Radius = 0.72f, Height = 2.2f };
+        world.Velocities[wewe.Index] = new VelocityComponent { Grounded = true, Flying = false };
+        world.Healths[wewe.Index] = new HealthComponent { Current = 100f, Max = 165f };
+        world.Enemies[wewe.Index] = new EnemyAiComponent { Kind = EnemyKind.WeweGombel, CurrentAction = AiActionType.ShieldAllies, ActionTimer = 0.5f, StrafeSign = 1f };
+
+        float[] peakY = new float[leapers.Length];
+        float dmg = 0f;
+        Vector3 kb = Vector3.Zero;
+
+        // Simulate 180 ticks (3 full seconds at 60 FPS) — leaping enemies MUST arc cleanly and land back on the floor!
+        for (int tick = 0; tick < 180; tick++)
+        {
+            ai.Update(world, physics, new Vector3(0f, 0f, 20f), 50f, false, 1f / 60f, projs, ref dmg, ref kb);
+            for (int i = 0; i < leapers.Length; i++)
+            {
+                float y = world.Transforms[leaperIndices[i]].Position.Y;
+                if (y > peakY[i]) peakY[i] = y;
+                Assert.True(y <= MythpunkPhysicsWorld.MaxArenaCeilingY, $"Enemy {leapers[i]} exceeded arena ceiling: Y={y}");
+            }
+
+            if (tick == 0)
+            {
+                // One-shot actions must immediately transition away so they never re-fire on subsequent frames!
+                Assert.NotEqual(AiActionType.LeapSlam, world.Enemies[leaperIndices[0]].CurrentAction);
+                Assert.NotEqual(AiActionType.ShieldAllies, world.Enemies[wewe.Index].CurrentAction);
+                Assert.Equal(25f, world.Healths[wewe.Index].Shield);
+            }
+        }
+
+        for (int i = 0; i < leapers.Length; i++)
+        {
+            Assert.InRange(peakY[i], 0.8f, 3.5f);
+            Assert.True(world.Transforms[leaperIndices[i]].Position.Y <= 0.1f, $"Enemy {leapers[i]} failed to land back on ground: Y={world.Transforms[leaperIndices[i]].Position.Y}");
+            Assert.True(world.Velocities[leaperIndices[i]].Grounded, $"Enemy {leapers[i]} was not grounded after leap completed.");
+        }
+
+        // Verify physics ceiling hard-cap even under extreme upward velocity
+        Vector3 rocketVel = new(0f, 500f, 0f);
+        Vector3 clamped = physics.ResolveCharacterMove(new Vector3(0f, 12f, 0f), ref rocketVel, 0.8f, 2.2f, 0.1f, out _);
+        Assert.Equal(MythpunkPhysicsWorld.MaxArenaCeilingY, clamped.Y);
+        Assert.Equal(0f, rocketVel.Y);
     }
 }

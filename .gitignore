@@ -436,6 +436,7 @@ dist/
 .mcp.json
 GptImageFlare_History.json
 tools/rodin_raw/
+error/
 .DS_Store
 Thumbs.db
 

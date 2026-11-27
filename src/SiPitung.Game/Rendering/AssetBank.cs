@@ -48,7 +48,7 @@ public sealed class AssetBank : IFmodAudioAdapter, IDisposable
     public Texture2D TexBossLeakAgung { get; private set; }
     public Texture2D TexWhitePixel { get; private set; }
 
-    // 3D Blender Models + Rigged Skeletal Animations
+    // 3D Rodin + Blender Models with Smooth Skeletal Animations
     private readonly Dictionary<WeaponId, Model> _weaponModels = new();
     private readonly Dictionary<EnemyKind, Model> _enemyModels = new();
     private readonly Dictionary<BossKind, Model> _bossModels = new();
@@ -56,7 +56,10 @@ public sealed class AssetBank : IFmodAudioAdapter, IDisposable
     private readonly Dictionary<EnemyKind, int> _enemyAnimCounts = new();
     private readonly Dictionary<BossKind, IntPtr> _bossAnimPtrs = new();
     private readonly Dictionary<BossKind, int> _bossAnimCounts = new();
+    private IntPtr _siPitungAnimPtr;
+    private int _siPitungAnimCount;
 
+    public Model ModelSiPitung { get; private set; }
     public Model ModelCandiBentar { get; private set; }
     public Model ModelTotemNusantara { get; private set; }
     public Model ModelJumpPad { get; private set; }
@@ -150,10 +153,13 @@ public sealed class AssetBank : IFmodAudioAdapter, IDisposable
         LoadRiggedBoss(BossKind.GatotkacaKorup, "models/boss_gatotkaca_korup.glb");
         LoadRiggedBoss(BossKind.SangKalaNusantara, "models/boss_sang_kala.glb");
 
-        // Load Architectural Landmarks & Interactive Arena Props
-        ModelCandiBentar = LoadGlbWithPbr("models/env_candi_bentar.glb", TexStoneCandi);
+        // Load Dedicated Hero / Co-op Companion Model (Si Pitung — Rodin 3D)
+        LoadRiggedHero("models/chr_si_pitung.glb");
+
+        // Load Architectural Landmarks & Interactive Arena Props (Rodin 3D PBR + Obelisk)
+        ModelCandiBentar = LoadGlbWithPbr("models/env_candi_bentar.glb");
         ModelTotemNusantara = LoadGlbWithPbr("models/env_totem_nusantara.glb", TexBatikPamor);
-        ModelJumpPad = LoadGlbWithPbr("models/env_jump_pad.glb", TexBatikPamor);
+        ModelJumpPad = LoadGlbWithPbr("models/env_jump_pad.glb");
 
         Mesh domeMesh = Raylib.GenMeshSphere(160f, 24, 24);
         ModelSkyDome = Raylib.LoadModelFromMesh(domeMesh);
@@ -183,6 +189,31 @@ public sealed class AssetBank : IFmodAudioAdapter, IDisposable
         if (enableAudio)
         {
             TryInitAudio();
+        }
+    }
+
+    private unsafe void LoadRiggedHero(string relPath)
+    {
+        ModelSiPitung = LoadGlbWithPbr(relPath);
+        string full = Path.Combine(AssetRoot, relPath.Replace('/', Path.DirectorySeparatorChar));
+        if (!File.Exists(full)) return;
+        int animCount = 0;
+        ModelAnimation* anims = Raylib.LoadModelAnimations(full, ref animCount);
+        if (anims != null && animCount > 0)
+        {
+            _siPitungAnimPtr = (IntPtr)anims;
+            _siPitungAnimCount = animCount;
+        }
+    }
+
+    public unsafe void ApplySiPitungSkeletalFrame(float animTime)
+    {
+        if (ModelSiPitung.BoneCount <= 0 || _siPitungAnimPtr == IntPtr.Zero) return;
+        ModelAnimation* anims = (ModelAnimation*)_siPitungAnimPtr;
+        if (anims[0].FrameCount > 1 && anims[0].BoneCount == ModelSiPitung.BoneCount)
+        {
+            int frame = Math.Abs((int)(animTime * 24f)) % anims[0].FrameCount;
+            Raylib.UpdateModelAnimation(ModelSiPitung, anims[0], frame);
         }
     }
 
@@ -399,6 +430,14 @@ public sealed class AssetBank : IFmodAudioAdapter, IDisposable
             {
                 model.Materials[i].Maps[(int)MaterialMapIndex.Albedo].Texture = TexWhitePixel;
             }
+            else
+            {
+                // Generate crisp mipmaps + 16x Anisotropic filtering for high-detail Rodin 3D PBR textures!
+                Texture2D albedoTex = model.Materials[i].Maps[(int)MaterialMapIndex.Albedo].Texture;
+                Raylib.GenTextureMipmaps(ref albedoTex);
+                Raylib.SetTextureFilter(albedoTex, TextureFilter.Anisotropic16X);
+                model.Materials[i].Maps[(int)MaterialMapIndex.Albedo].Texture = albedoTex;
+            }
         }
         return model;
     }
@@ -425,6 +464,8 @@ public sealed class AssetBank : IFmodAudioAdapter, IDisposable
 
     public unsafe void Dispose()
     {
+        if (_siPitungAnimPtr != IntPtr.Zero)
+            Raylib.UnloadModelAnimations((ModelAnimation*)_siPitungAnimPtr, _siPitungAnimCount);
         foreach (var kv in _enemyAnimPtrs)
         {
             if (kv.Value != IntPtr.Zero)

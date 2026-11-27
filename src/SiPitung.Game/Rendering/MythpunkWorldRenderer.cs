@@ -379,23 +379,32 @@ public sealed class MythpunkWorldRenderer : IDisposable
         Rlgl.EnableDepthMask();
         Rlgl.EnableBackfaceCulling();
 
-        // Crisp Batik Parang obsidian floor + Carved Candi Bentar Gate + Sang Kala & Rotating Keris Naga Sasra!
+        // Crisp Batik Parang obsidian floor + Rodin 3D Candi Bentar Gate + Hero Si Pitung vs Sang Kala & Keris Naga Sasra!
         _assets.ModelArenaCube.Materials[0].Maps[(int)MaterialMapIndex.Albedo].Texture = _assets.TexBatikPamor;
         SetMaterialParams(0.45f, 0.42f, 0.0f, 0.65f, 0f, new Vector3(0.95f, 0.68f, 0.20f), triplanarScale: 0.26f);
         Raylib.DrawModelEx(_assets.ModelArenaCube, new Vector3(0f, -0.5f, 2f), Vector3.UnitY, 0f, new Vector3(44f, 1f, 44f), new Color(165, 165, 182, 255));
 
-        SetMaterialParams(0.35f, 0.58f, 0.0f, 0.42f, 0f, new Vector3(0.95f, 0.68f, 0.20f), triplanarScale: 0.28f);
-        Raylib.DrawModelEx(_assets.ModelCandiBentar, new Vector3(0f, 0f, 7.8f), Vector3.UnitY, 0f, new Vector3(1.05f), Color.White);
+        SetMaterialParams(0.24f, 0.60f, 0.06f, 0.0f, 0f, new Vector3(0.95f, 0.68f, 0.20f), triplanarScale: 0f);
+        Raylib.DrawModelEx(_assets.ModelCandiBentar, new Vector3(0f, 0f, 8.2f), Vector3.UnitY, 0f, new Vector3(1.08f), Color.White);
 
-        SetMaterialParams(0.82f, 0.26f, 0.16f, 0.0f, 0f, new Vector3(1.0f, 0.42f, 0.16f), triplanarScale: 0f);
-        Raylib.DrawModelEx(_assets.GetBossModel(BossKind.SangKalaNusantara), new Vector3(0.35f, 0.25f, 3.6f), Vector3.UnitY, 172f + MathF.Sin(timeSec) * 8f, new Vector3(0.88f), Color.White);
+        // Heroic Si Pitung 3D Model (Rodin 3D) framed cleanly in the unobstructed center aisle!
+        _assets.ApplySiPitungSkeletalFrame(timeSec);
+        SetMaterialParams(0.28f, 0.42f, 0.08f, 0.0f, 0f, new Vector3(0.14f, 0.92f, 0.86f), triplanarScale: 0f);
+        Raylib.DrawModelEx(_assets.ModelSiPitung, new Vector3(0.62f, 0.0f, -3.65f), Vector3.UnitY, 172f + MathF.Sin(timeSec * 0.9f) * 6f, new Vector3(0.96f), Color.White);
 
-        SetMaterialParams(0.92f, 0.18f, 0.24f, 0.0f, 0f, new Vector3(1.0f, 0.78f, 0.22f), triplanarScale: 0f);
+        // Colossal Sang Kala Nusantara Boss (Rodin 3D) looming behind Si Pitung beneath Candi Bentar!
+        Model sangKala = _assets.GetBossModel(BossKind.SangKalaNusantara);
+        _assets.ApplyBossSkeletalFrame(BossKind.SangKalaNusantara, sangKala, timeSec);
+        SetMaterialParams(0.36f, 0.40f, 0.10f, 0.0f, 0f, new Vector3(1.0f, 0.42f, 0.16f), triplanarScale: 0f);
+        Raylib.DrawModelEx(sangKala, new Vector3(0.95f, 0.0f, 3.6f), Vector3.UnitY, 184f + MathF.Sin(timeSec) * 8f, new Vector3(0.95f), Color.White);
+
+        // Floating Rotating Legendary Keris Naga Sasra (Rodin 3D)!
+        SetMaterialParams(0.58f, 0.24f, 0.18f, 0.0f, 0f, new Vector3(1.0f, 0.78f, 0.22f), triplanarScale: 0f);
         Raylib.DrawModelEx(_assets.GetWeaponModel(WeaponId.KerisNagaSasra),
-            new Vector3(0.20f, 2.05f + MathF.Sin(timeSec * 2.2f) * 0.12f, -3.5f),
+            new Vector3(0.18f, 2.38f + MathF.Sin(timeSec * 2.2f) * 0.12f, -2.9f),
             Vector3.Normalize(new Vector3(0.18f, 1f, 0.12f)),
             timeSec * 36f,
-            new Vector3(2.3f),
+            new Vector3(1.55f),
             Color.White);
 
         Raylib.EndMode3D();
@@ -450,13 +459,13 @@ public sealed class MythpunkWorldRenderer : IDisposable
         Raylib.DrawMeshInstanced(_assets.InstancedCubeMesh, _assets.InstancedMonolithMat, _skylineInstanceMatrices, _skylineInstanceMatrices.Length);
         LastInstancedCount = _skylineInstanceMatrices.Length;
 
-        // Iconic Candi Bentar Split Temple Gates at North & South Ends!
-        SetMaterialParams(0.32f, 0.56f, 0.0f, 0.50f, 0f, trimRgb, triplanarScale: 0.26f);
+        // Iconic Rodin 3D Candi Bentar Split Temple Gates at North & South Ends!
+        SetMaterialParams(0.24f, 0.60f, 0.06f, 0.0f, 0f, trimRgb, triplanarScale: 0f);
         Raylib.DrawModelEx(_assets.ModelCandiBentar, session.CandiGateNorth, Vector3.UnitY, 0f, new Vector3(1.15f), Color.White);
         Raylib.DrawModelEx(_assets.ModelCandiBentar, session.CandiGateSouth, Vector3.UnitY, 180f, new Vector3(1.15f), Color.White);
 
-        // 4 Interactive Batu Loncat Kanuragan Jump Pads!
-        SetMaterialParams(0.82f, 0.22f, 0.24f, 0.65f, 0f, new Vector3(0.10f, 0.94f, 0.86f), triplanarScale: 0.45f);
+        // 4 Interactive Rodin 3D Batu Loncat Kanuragan Jump Pads!
+        SetMaterialParams(0.45f, 0.34f, 0.16f, 0.0f, 0f, new Vector3(0.10f, 0.94f, 0.86f), triplanarScale: 0f);
         for (int p = 0; p < session.JumpPads.Length; p++)
         {
             Vector3 pad = session.JumpPads[p];
@@ -528,13 +537,14 @@ public sealed class MythpunkWorldRenderer : IDisposable
 
                 float gloryState = hp.HitFlashTimer > 0f ? 2f : (hp.IsGloryKillable ? 1f : 0f);
                 Vector3 eTint = ai.EnragedByTotem ? new Vector3(1.0f, 0.22f, 0.16f) : trimRgb;
-                SetMaterialParams(isBoss ? 0.72f : 0.42f, 0.36f, isBoss ? 0.18f : 0.08f, 0.0f, gloryState, eTint, triplanarScale: 0f);
+                SetMaterialParams(isBoss ? 0.36f : 0.24f, 0.44f, isBoss ? 0.09f : 0.05f, 0.0f, gloryState, eTint, triplanarScale: 0f);
 
-                // Kinetic procedural combat gait / lunge / hover layered smoothly onto rigged Blender mesh!
+                // Kinetic procedural combat gait / lunge / hover layered smoothly onto rigged Rodin 3D mesh!
                 float strideBob = MathF.Abs(MathF.Sin(ai.AnimTime * 5.5f)) * 0.14f;
                 float swayDeg = MathF.Sin(ai.AnimTime * 5.5f) * 6.5f;
                 Vector3 drawPos = tr.Position + new Vector3(0f, strideBob, 0f);
-                float yawDeg = tr.Yaw * (180f / MathF.PI) + 180f + swayDeg;
+                // Rodin 3D characters face +Z natively, matching Atan2(toPlayer.X, toPlayer.Z) directly!
+                float yawDeg = tr.Yaw * (180f / MathF.PI) + swayDeg;
 
                 Color bodyTint = hp.FreezeTimer > 0f ? new Color(110, 245, 255, 255) : Color.White;
                 // Grounded contact shadow disc beneath enemy/boss
@@ -583,16 +593,20 @@ public sealed class MythpunkWorldRenderer : IDisposable
             }
         }
 
-        // Draw Co-op Squadmate "Bang Ji'ih" + Any Live Online SignalR Co-op Teammates!
+        // Draw Co-op Squadmate "Bang Ji'ih" + Any Live Online SignalR Co-op Teammates using Dedicated Si Pitung Rodin 3D Model!
+        if (session.CompanionActive || session.RemotePlayers.Count > 0)
+            _assets.ApplySiPitungSkeletalFrame(time);
         if (session.CompanionActive)
         {
-            SetMaterialParams(0.82f, 0.24f, 0.20f, 0.0f, 0f, new Vector3(0.18f, 0.92f, 0.85f), triplanarScale: 0f);
-            Raylib.DrawModelEx(_assets.GetBossModel(BossKind.GatotkacaKorup), session.CompanionPos, Vector3.UnitY, session.CompanionYaw * 57.3f + 180f, new Vector3(0.75f), new Color(80, 240, 225, 255));
+            SetMaterialParams(0.30f, 0.40f, 0.10f, 0.0f, 0f, new Vector3(0.18f, 0.92f, 0.85f), triplanarScale: 0f);
+            Raylib.DrawCylinder(new Vector3(session.CompanionPos.X, 0.02f, session.CompanionPos.Z), 0.65f, 0.65f, 0.02f, 12, new Color(4, 18, 22, 135));
+            Raylib.DrawModelEx(_assets.ModelSiPitung, session.CompanionPos, Vector3.UnitY, session.CompanionYaw * 57.3f, new Vector3(1.02f), new Color(210, 250, 248, 255));
         }
         foreach (var remote in session.RemotePlayers.Values)
         {
-            SetMaterialParams(0.88f, 0.22f, 0.28f, 0.0f, 0f, new Vector3(1.0f, 0.78f, 0.22f), triplanarScale: 0f);
-            Raylib.DrawModelEx(_assets.GetBossModel(BossKind.GatotkacaKorup), remote.Position, Vector3.UnitY, remote.YawRadians * 57.3f + 180f, new Vector3(0.76f), new Color(255, 212, 95, 255));
+            SetMaterialParams(0.32f, 0.38f, 0.12f, 0.0f, 0f, new Vector3(1.0f, 0.78f, 0.22f), triplanarScale: 0f);
+            Raylib.DrawCylinder(new Vector3(remote.Position.X, 0.02f, remote.Position.Z), 0.65f, 0.65f, 0.02f, 12, new Color(18, 14, 4, 135));
+            Raylib.DrawModelEx(_assets.ModelSiPitung, remote.Position, Vector3.UnitY, remote.YawRadians * 57.3f, new Vector3(1.04f), new Color(255, 244, 215, 255));
         }
 
         // Draw Live BepuPhysics v2 Dynamic Rigid-Body Pusaka Supply Crates (zero-GC stackalloc!)
@@ -650,11 +664,11 @@ public sealed class MythpunkWorldRenderer : IDisposable
         float pitchRecoil = session.WeaponKick * 0.20f;
         float rollSlash = session.WeaponSlashAnim * 0.78f;
         Matrix4x4 localRot = Matrix4x4.CreateFromYawPitchRoll(slashSweep * 1.25f, pitchRecoil, -rollSlash);
-        Matrix4x4 scaleMat = Matrix4x4.CreateScale(0.42f);
+        Matrix4x4 scaleMat = Matrix4x4.CreateScale(0.48f);
         Matrix4x4 transMat = Matrix4x4.CreateTranslation(handPos);
         Matrix4x4 world = scaleMat * localRot * basis * transMat;
 
-        SetMaterialParams(0.90f, 0.22f, 0.16f + session.WeaponKick * 0.32f, 0.0f, 0f, weaponTint, triplanarScale: 0f);
+        SetMaterialParams(0.50f, 0.30f, 0.10f + session.WeaponKick * 0.26f, 0.0f, 0f, weaponTint, triplanarScale: 0f);
         Model wModel = _assets.GetWeaponModel(session.ActiveWeapon);
 
         Rlgl.PushMatrix();
@@ -725,13 +739,13 @@ public sealed class MythpunkWorldRenderer : IDisposable
         Raylib.ClearBackground(new Color(12, 15, 22, 255));
         Raylib.BeginMode3D(cam);
 
-        SetMaterialParams(0.92f, 0.18f, 0.22f, 0.0f, 0f, accentRgb, triplanarScale: 0f);
+        SetMaterialParams(0.48f, 0.28f, 0.12f, 0.0f, 0f, accentRgb, triplanarScale: 0f);
         Raylib.DrawModelEx(
             _assets.GetWeaponModel(weapon),
-            new Vector3(0f, 0.08f + MathF.Sin(timeSec * 2.4f) * 0.04f, 0f),
+            new Vector3(0f, 0.06f + MathF.Sin(timeSec * 2.4f) * 0.04f, 0f),
             Vector3.Normalize(new Vector3(0.14f, 1f, 0.08f)),
             timeSec * 48f,
-            new Vector3(1.15f),
+            new Vector3(1.12f),
             Color.White);
 
         Raylib.BeginBlendMode(BlendMode.Additive);

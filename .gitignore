@@ -435,6 +435,7 @@ dist/
 .claude/
 .mcp.json
 GptImageFlare_History.json
+tools/rodin_raw/
 .DS_Store
 Thumbs.db
 

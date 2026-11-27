@@ -40,8 +40,8 @@
 ### Kawah Gunung Bromo vs *Gatotkaca Korup* — Kompas Cakra Radar, Kill Feed, HP Bar & BepuPhysics Crates
 ![Gunung Bromo Gatotkaca](docs/screenshots/09_gunung_bromo_gatotkaca.png)
 
-### Showcase 24 Model 3D Rigged & Animated — 5 Boss Kolosal Unik (Blender 5.2)
-![Showcase Model 3D Blender](docs/screenshots/blender_3d_showcase.png)
+### Showcase 25 Model 3D PBR Rigged & Animated — Hero Si Pitung & 5 Boss Kolosal (Rodin 3D + Blender 5.2)
+![Showcase Model 3D Rodin](docs/screenshots/blender_3d_showcase.png)
 
 ---
 
@@ -69,13 +69,13 @@ Installer lintas platform (*self-contained*) tersedia langsung di halaman **[Git
 
 | Platform | Installer Native | Arsip Installer Portabel |
 | :--- | :--- | :--- |
-| **Windows (x64)** | `SiPitung-v1.1.0-win-x64-Setup.exe` *(Wizard Inno Setup)* | `SiPitung-v1.1.0-win-x64-installer.zip` *(ekstrak & jalankan `Install-SiPitung.bat`)* |
-| **Linux (Ubuntu/Debian x64)** | `sipitung_1.1.0_amd64.deb` *(`sudo apt install ./sipitung_1.1.0_amd64.deb`)* | `SiPitung-v1.1.0-linux-x64-installer.tar.gz` *(ekstrak & jalankan `./install.sh`)* |
-| **macOS Apple Silicon (M1–M4)** | `SiPitung-v1.1.0-macos-arm64.dmg` *(seret `Si Pitung.app` ke Applications)* | `SiPitung-v1.1.0-macos-arm64-installer.tar.gz` *(jalankan `Install-SiPitung.command`)* |
-| **macOS Intel (x64)** | `SiPitung-v1.1.0-macos-x64.dmg` *(seret `Si Pitung.app` ke Applications)* | `SiPitung-v1.1.0-macos-x64-installer.tar.gz` *(jalankan `Install-SiPitung.command`)* |
-| **Dedicated Co-op Server** | `SiPitung-Server-v1.1.0-win-x64.zip` | `SiPitung-Server-v1.1.0-linux-x64.tar.gz` |
+| **Windows (x64)** | `SiPitung-v1.2.0-win-x64-Setup.exe` *(Wizard Inno Setup)* | `SiPitung-v1.2.0-win-x64-installer.zip` *(ekstrak & jalankan `Install-SiPitung.bat`)* |
+| **Linux (Ubuntu/Debian x64)** | `sipitung_1.2.0_amd64.deb` *(`sudo apt install ./sipitung_1.2.0_amd64.deb`)* | `SiPitung-v1.2.0-linux-x64-installer.tar.gz` *(ekstrak & jalankan `./install.sh`)* |
+| **macOS Apple Silicon (M1–M4)** | `SiPitung-v1.2.0-macos-arm64.dmg` *(seret `Si Pitung.app` ke Applications)* | `SiPitung-v1.2.0-macos-arm64-installer.tar.gz` *(jalankan `Install-SiPitung.command`)* |
+| **macOS Intel (x64)** | `SiPitung-v1.2.0-macos-x64.dmg` *(seret `Si Pitung.app` ke Applications)* | `SiPitung-v1.2.0-macos-x64-installer.tar.gz` *(jalankan `Install-SiPitung.command`)* |
+| **Dedicated Co-op Server** | `SiPitung-Server-v1.2.0-win-x64.zip` | `SiPitung-Server-v1.2.0-linux-x64.tar.gz` |
 
-> Untuk membangun ulang seluruh paket installer secara lokal dari kode sumber, jalankan `./installer/build-releases.ps1 -Version 1.1.0`.
+> Untuk membangun ulang seluruh paket installer secara lokal dari kode sumber, jalankan `./installer/build-releases.ps1 -Version 1.2.0`.
 
 ---
 

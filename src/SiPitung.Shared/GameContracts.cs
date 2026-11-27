@@ -114,5 +114,5 @@ public static class StudioMetadata
     public const string StudioName = "Syubadubin Studios";
     public const string AttributionId = "Dibuat oleh Ariana Mischa Fadhila dari Syubadubin Studios";
     public const string AttributionEn = "Created by Ariana Mischa Fadhila from Syubadubin Studios";
-    public const string Version = "1.1.0 (.NET 10 Gold Master)";
+    public const string Version = "1.2.0 (.NET 10 + Rodin 3D)";
 }

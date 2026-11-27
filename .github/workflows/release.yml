@@ -1,0 +1,227 @@
+name: Build & Cross-Platform Release Installers
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish (e.g. v1.1.0)'
+        required: false
+        default: 'v1.1.0'
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    name: Build & Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build Release Solution
+        run: dotnet build SiPitung.sln -c Release
+      - name: Run Unit Test Suite
+        run: dotnet test tests/SiPitung.Tests/SiPitung.Tests.csproj -c Release --no-build
+
+  build-windows:
+    name: Windows x64 Setup (.exe + .zip)
+    needs: verify
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Determine Version
+        id: ver
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          $version = $tag.TrimStart('v')
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Publish Windows x64 Game & Server
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.ver.outputs.version }}"
+          New-Item -ItemType Directory -Path dist/out, dist/staging/win-x64, dist/staging/pkg-win/app, dist/staging/server-win-x64 -Force | Out-Null
+
+          dotnet publish src/SiPitung.Game/SiPitung.Game.csproj -c Release -r win-x64 --self-contained true -p:PublishTrimmed=false -p:DebugType=none -p:DebugSymbols=false -o dist/staging/win-x64
+          dotnet publish src/SiPitung.Server/SiPitung.Server.csproj -c Release -r win-x64 --self-contained true -p:PublishTrimmed=false -p:DebugType=none -p:DebugSymbols=false -o dist/staging/server-win-x64
+
+          # Native Inno Setup 6 GUI Installer (.exe)
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          $pubAbs = (Resolve-Path dist/staging/win-x64).Path
+          $outAbs = (Resolve-Path dist/out).Path
+          & $iscc "/DAppVersion=$ver" "/DPublishDir=$pubAbs" "/DOutputDir=$outAbs" installer\SiPitung.iss
+
+          # Portable + Scripted Installer (.zip)
+          Copy-Item -Path dist/staging/win-x64/* -Destination dist/staging/pkg-win/app -Recurse -Force
+          Copy-Item installer/windows/Install-SiPitung.bat, installer/windows/install-windows.ps1, installer/windows/Uninstall-SiPitung.ps1, assets/art/SiPitung.ico, LICENSE dist/staging/pkg-win/ -Force
+          Set-Content -Path dist/staging/pkg-win/VERSION.txt -Value $ver -NoNewline
+          Compress-Archive -Path dist/staging/pkg-win/* -DestinationPath "dist/out/SiPitung-v$ver-win-x64-installer.zip" -CompressionLevel Optimal -Force
+
+          # Dedicated Co-op Server (.zip)
+          Copy-Item LICENSE dist/staging/server-win-x64/ -Force
+          Compress-Archive -Path dist/staging/server-win-x64/* -DestinationPath "dist/out/SiPitung-Server-v$ver-win-x64.zip" -CompressionLevel Optimal -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: dist/out/*
+
+  build-linux:
+    name: Linux x64 (.deb + .tar.gz)
+    needs: verify
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Determine Version
+        id: ver
+        run: |
+          TAG="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish Linux x64 Game, Native .deb & Server
+        run: |
+          VER="${{ steps.ver.outputs.version }}"
+          mkdir -p dist/out dist/staging/linux-x64 dist/staging/pkg-lin/app dist/staging/server-linux-x64
+
+          dotnet publish src/SiPitung.Game/SiPitung.Game.csproj -c Release -r linux-x64 --self-contained true -p:PublishTrimmed=false -p:DebugType=none -p:DebugSymbols=false -o dist/staging/linux-x64
+          dotnet publish src/SiPitung.Server/SiPitung.Server.csproj -c Release -r linux-x64 --self-contained true -p:PublishTrimmed=false -p:DebugType=none -p:DebugSymbols=false -o dist/staging/server-linux-x64
+
+          # Native Debian/Ubuntu .deb package
+          chmod +x installer/linux/build-deb.sh
+          ./installer/linux/build-deb.sh "$VER" dist/staging/linux-x64 dist/out
+
+          # Universal Linux Installer (.tar.gz)
+          cp -a dist/staging/linux-x64/. dist/staging/pkg-lin/app/
+          cp installer/linux/install.sh installer/linux/uninstall.sh installer/linux/sipitung.desktop LICENSE dist/staging/pkg-lin/
+          cp assets/art/gunungan_emblem.png dist/staging/pkg-lin/sipitung.png
+          chmod +x dist/staging/pkg-lin/install.sh dist/staging/pkg-lin/uninstall.sh dist/staging/pkg-lin/app/SiPitung
+          tar -C dist/staging/pkg-lin -czf "dist/out/SiPitung-v${VER}-linux-x64-installer.tar.gz" .
+
+          # Dedicated Co-op Server (.tar.gz)
+          cp LICENSE dist/staging/server-linux-x64/
+          chmod +x dist/staging/server-linux-x64/SiPitung.Server
+          tar -C dist/staging/server-linux-x64 -czf "dist/out/SiPitung-Server-v${VER}-linux-x64.tar.gz" .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: dist/out/*
+
+  build-macos:
+    name: macOS Apple Silicon & Intel (.dmg + .tar.gz)
+    needs: verify
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Determine Version
+        id: ver
+        run: |
+          TAG="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish macOS arm64 & x64 .dmg Installers
+        run: |
+          VER="${{ steps.ver.outputs.version }}"
+          mkdir -p dist/out
+          chmod +x installer/macos/build-dmg.sh
+
+          for ARCH in arm64 x64; do
+            RID="osx-${ARCH}"
+            dotnet publish src/SiPitung.Game/SiPitung.Game.csproj -c Release -r "$RID" --self-contained true -p:PublishTrimmed=false -p:DebugType=none -p:DebugSymbols=false -o "dist/staging/${RID}"
+            ./installer/macos/build-dmg.sh "$VER" "$ARCH" "dist/staging/${RID}" dist/out
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: dist/out/*
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [ build-windows, build-linux, build-macos ]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download All Platform Installers
+        uses: actions/download-artifact@v4
+        with:
+          path: release-staging
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        working-directory: release-staging
+        run: |
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish Release Assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          VERSION="${TAG#v}"
+          cat > release-notes.md <<EOF
+          # Si Pitung: Legends of Batavia — ${TAG} (Gold Master)
+
+          > **Dibuat oleh Ariana Mischa Fadhila dari Syubadubin Studios**
+          > *Created by Ariana Mischa Fadhila from Syubadubin Studios*
+
+          Fast-paced Indonesian Mythpunk Arena FPS powered by **.NET 10 + C# 14 + Raylib-cs + BepuPhysics v2 + ASP.NET Core 10 SignalR**.
+
+          ## Platform Installers / Installer per Platform
+
+          | Platform | Native Installer | Portable / Scripted Archive |
+          | :--- | :--- | :--- |
+          | **Windows (x64)** | \`SiPitung-v${VERSION}-win-x64-Setup.exe\` *(Inno Setup Wizard)* | \`SiPitung-v${VERSION}-win-x64-installer.zip\` *(run \`Install-SiPitung.bat\`)* |
+          | **Linux (Ubuntu/Debian x64)** | \`sipitung_${VERSION}_amd64.deb\` *(\`sudo apt install ./sipitung_${VERSION}_amd64.deb\`)* | \`SiPitung-v${VERSION}-linux-x64-installer.tar.gz\` *(run \`./install.sh\`)* |
+          | **macOS Apple Silicon (M1–M4)** | \`SiPitung-v${VERSION}-macos-arm64.dmg\` *(drag to Applications)* | \`SiPitung-v${VERSION}-macos-arm64-installer.tar.gz\` *(run \`Install-SiPitung.command\`)* |
+          | **macOS Intel (x64)** | \`SiPitung-v${VERSION}-macos-x64.dmg\` *(drag to Applications)* | \`SiPitung-v${VERSION}-macos-x64-installer.tar.gz\` *(run \`Install-SiPitung.command\`)* |
+          | **Dedicated Co-op Server** | \`SiPitung-Server-v${VERSION}-win-x64.zip\` | \`SiPitung-Server-v${VERSION}-linux-x64.tar.gz\` |
+
+          ## Highlights in ${TAG}
+          - **6 Mythpunk Arenas & 5 Unique Rigged 3D Bosses**: Sang Kala (Borobudur Eclipse), Raja Genderuwo (Hutan Kalimantan), Panglima Laut Selatan, Gatotkaca Korup (Gunung Bromo), and Leak Agung (Jakarta Neraka).
+          - **9 Nusantara Pusaka Weapons with Bespoke Alt-Fires** + Slow-Mo Radial Weapon Wheel (\`Tab\` / \`MMB\`).
+          - **24 Blender 3D GLB Models + 15 High-Res 2D Art Assets** (5 panoramic realm skyboxes, 6 Codex portraits, Gunungan emblem).
+          - **Custom OpenGL Shaders**: World-space triplanar PBR + 8 dynamic point lights, Hardware GPU Instancing, and Kawase HDR Bloom + ACES Filmic Post-FX.
+          - **Bilingual Indonesian & English** UI, Codex, and Voice Cues + Procedural Gamelan-Metal 44.1 kHz Audio Engine.
+          - **Self-Contained .NET 10 Runtime** — no separate .NET installation required!
+          EOF
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "Si Pitung: Legends of Batavia ${TAG} (Gold Master)" --notes-file release-notes.md
+            gh release upload "$TAG" release-staging/* --clobber
+          else
+            gh release create "$TAG" release-staging/* \
+              --title "Si Pitung: Legends of Batavia ${TAG} (Gold Master)" \
+              --notes-file release-notes.md
+          fi

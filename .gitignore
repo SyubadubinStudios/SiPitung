@@ -424,3 +424,17 @@ FodyWeavers.xsd
 
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
+
+# Si Pitung: Legends of Batavia — Runtime Data, Release Packaging & Local Tools
+saves/
+logs/
+dist/
+*.db
+*.db-shm
+*.db-wal
+.claude/
+.mcp.json
+GptImageFlare_History.json
+.DS_Store
+Thumbs.db
+

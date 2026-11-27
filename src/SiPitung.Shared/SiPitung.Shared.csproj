@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Shared network contracts, DTOs, and game state models for Si Pitung: Legends of Batavia</Description>
+  </PropertyGroup>
+</Project>

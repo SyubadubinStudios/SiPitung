@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <Description>Dedicated ASP.NET Core 10 + SignalR Co-op Horde &amp; Leaderboard Server for Si Pitung: Legends of Batavia</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\SiPitung.Shared\SiPitung.Shared.csproj" />
+    <ProjectReference Include="..\SiPitung.Engine\SiPitung.Engine.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="LiteDB" Version="5.0.21" />
+    <PackageReference Include="Serilog.AspNetCore" Version="9.0.0" />
+  </ItemGroup>
+</Project>

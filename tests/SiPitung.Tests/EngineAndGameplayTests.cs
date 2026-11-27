@@ -1,0 +1,283 @@
+using System.Numerics;
+using SiPitung.Engine.Ai;
+using SiPitung.Engine.Audio;
+using SiPitung.Engine.Ecs;
+using SiPitung.Engine.Localization;
+using SiPitung.Engine.Persistence;
+using SiPitung.Engine.Physics;
+using SiPitung.Game.Content;
+using SiPitung.Shared;
+using Xunit;
+
+namespace SiPitung.Tests;
+
+public sealed class EngineAndGameplayTests
+{
+    [Fact]
+    public void EcsWorld_SpawnDestroyRecycle_MaintainsZeroLeakAndGenerationSafety()
+    {
+        using var world = new EcsWorld(128);
+        var e1 = world.Spawn(ComponentMask.Transform | ComponentMask.Health | ComponentMask.Enemy);
+        Assert.True(world.IsAlive(e1));
+        Assert.Equal(1, world.ActiveCount);
+
+        world.Healths[e1.Index] = new HealthComponent { Current = 20f, Max = 100f };
+        Assert.True(world.Healths[e1.Index].IsGloryKillable);
+        Assert.True(world.Healths[e1.Index].IsCapturable);
+
+        world.QueueDestroy(e1.Index);
+        world.FlushDestroyed();
+
+        Assert.False(world.IsAlive(e1));
+        Assert.Equal(0, world.ActiveCount);
+
+        // Recycled slot increments generation so stale EntityId handles never collide
+        var e2 = world.Spawn(ComponentMask.Transform);
+        Assert.Equal(e1.Index, e2.Index);
+        Assert.NotEqual(e1.Generation, e2.Generation);
+        Assert.True(world.IsAlive(e2));
+        Assert.False(world.IsAlive(e1));
+    }
+
+    [Fact]
+    public void PhysicsAndSpatialGrid_BroadphaseAndCharacterMove_ResolveAccurately()
+    {
+        using var physics = new MythpunkPhysicsWorld();
+        var obstacles = MythpunkCatalog.BuildArenaGeometry(ArenaId.JakartaNeraka, out _, out _, out _);
+        physics.RebuildArenaGeometry(46f, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(obstacles));
+        Assert.True(physics.StaticCount > 5);
+
+        Vector3 vel = new(0f, -5f, -15f);
+        Vector3 next = physics.ResolveCharacterMove(new Vector3(0f, 0.1f, 30f), ref vel, 0.55f, 1.8f, 0.016f, out bool grounded);
+        Assert.True(grounded);
+        Assert.True(next.Z < 30f);
+
+        var grid = new SpatialGrid2D(110f);
+        grid.Insert(7, new Vector3(4f, 0f, -6f));
+        grid.Insert(19, new Vector3(42f, 0f, 42f));
+
+        Span<int> hits = stackalloc int[8];
+        int count = grid.QueryRadius(new Vector3(5f, 0f, -5f), 4f, hits);
+        Assert.Equal(1, count);
+        Assert.Equal(7, hits[0]);
+    }
+
+    [Fact]
+    public void GoapAndAiSystem_SelectsAppropriateMythologicalActions()
+    {
+        var actionBlink = GoapPlanner.ChooseTacticalPlan(
+            EnemyKind.Kuntilanak, BossKind.None,
+            GoapWorldFlags.HasLineOfSight | GoapWorldFlags.SpecialReady,
+            utilityLeap: 0.2f, utilityRanged: 0.4f, utilityBlink: 0.85f);
+        Assert.Equal(AiActionType.PhaseBlink, actionBlink);
+
+        var actionShield = GoapPlanner.ChooseTacticalPlan(
+            EnemyKind.WeweGombel, BossKind.None,
+            GoapWorldFlags.AllyNeedsShield | GoapWorldFlags.SpecialReady,
+            0.1f, 0.3f, 0.1f);
+        Assert.Equal(AiActionType.ShieldAllies, actionShield);
+
+        var actionBoss = GoapPlanner.ChooseTacticalPlan(
+            EnemyKind.Genderuwo, BossKind.SangKalaNusantara,
+            GoapWorldFlags.HasLineOfSight | GoapWorldFlags.SpecialReady,
+            utilityLeap: 0.9f, utilityRanged: 0.5f, utilityBlink: 0.1f);
+        Assert.Equal(AiActionType.LeapSlam, actionBoss);
+    }
+
+    [Fact]
+    public void CatalogAndLocalization_CoversAllNineWeaponsSixArenasAndAttribution()
+    {
+        Assert.Equal(9, MythpunkCatalog.Weapons.Length);
+        Assert.Equal(9, MythpunkCatalog.SkillNodes.Length);
+        Assert.Contains("Ariana Mischa Fadhila", StudioMetadata.AttributionId);
+        Assert.Contains("Syubadubin Studios", StudioMetadata.AttributionEn);
+
+        Loc.Current = GameLanguage.Indonesian;
+        Assert.Equal("Jakarta Neraka (2085)", Loc.ArenaName(ArenaId.JakartaNeraka));
+        Loc.Current = GameLanguage.English;
+        Assert.Equal("Hellfire Jakarta (2085)", Loc.ArenaName(ArenaId.JakartaNeraka));
+    }
+
+    [Fact]
+    public void SaveRepositoryAndAudioSynth_PersistAndGenerateCleanly()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "sipitung_test_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            GamelanMetalSynth.EnsureAllAudioAssets(tempDir);
+            Assert.True(File.Exists(Path.Combine(tempDir, "music", "stem_combat_metal.wav")));
+            Assert.True(File.Exists(Path.Combine(tempDir, "sfx", "sfx_naga_ultimate.wav")));
+
+            string dbPath = Path.Combine(tempDir, "test_save.db");
+            using (var repo = new SaveRepository(dbPath))
+            {
+                repo.Profile.GobogCoins = 999;
+                repo.SaveProfile();
+            }
+            using (var repo2 = new SaveRepository(dbPath))
+            {
+                Assert.Equal(999, repo2.Profile.GobogCoins);
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void BossMultiPhaseAndSquadTokenDirector_ScaleAcrossPhasesAndCapMeleeStacking()
+    {
+        using var world = new EcsWorld(128);
+        using var physics = new MythpunkPhysicsWorld();
+        var ai = new MythpunkAiSystem();
+        var shotBuf = new List<(Vector3, Vector3, float, float, Vector3)>(32);
+
+        // Spawn Sang Kala Nusantara at 30% HP -> must transition directly into Phase 3!
+        var boss = world.Spawn(ComponentMask.Transform | ComponentMask.Velocity | ComponentMask.Health | ComponentMask.Enemy | ComponentMask.Boss);
+        world.Transforms[boss.Index] = new TransformComponent { Position = new Vector3(0, 1, -12), Scale = Vector3.One, Radius = 1.8f, Height = 4.5f };
+        world.Healths[boss.Index] = new HealthComponent { Current = 700f, Max = 2600f };
+        world.Enemies[boss.Index] = new EnemyAiComponent { Kind = EnemyKind.Genderuwo, Boss = BossKind.SangKalaNusantara, StrafeSign = 1f, Phase = 1 };
+
+        // Spawn 8 close-range enemies -> Squad Director caps simultaneous melee tokens at 5!
+        for (int i = 0; i < 8; i++)
+        {
+            var e = world.Spawn(ComponentMask.Transform | ComponentMask.Velocity | ComponentMask.Health | ComponentMask.Enemy);
+            world.Transforms[e.Index] = new TransformComponent { Position = new Vector3(i - 4, 0, -4), Scale = Vector3.One, Radius = 0.7f, Height = 2.2f };
+            world.Healths[e.Index] = new HealthComponent { Current = 150f, Max = 150f };
+            world.Enemies[e.Index] = new EnemyAiComponent { Kind = EnemyKind.PocongBerserk, StrafeSign = 1f };
+        }
+
+        float dmg = 0f;
+        Vector3 knock = Vector3.Zero;
+        ai.Update(world, physics, Vector3.Zero, 50f, false, 0.016f, shotBuf, ref dmg, ref knock);
+
+        Assert.Equal(3, world.Enemies[boss.Index].Phase);
+        int tokenCount = 0;
+        for (int i = 0; i < world.Masks.Length; i++)
+        {
+            if ((world.Masks[i] & ComponentMask.Enemy) != 0 && (world.Masks[i] & ComponentMask.Boss) == 0 && world.Enemies[i].HasAttackToken)
+                tokenCount++;
+        }
+        Assert.Equal(MythpunkAiSystem.MaxSimultaneousMeleeAttackers, tokenCount);
+    }
+
+    [Fact]
+    public void SettingsLeaderboardAndQuestLocalization_PersistAndFormatAccurately()
+    {
+        var quests = new QuestTracker();
+        quests.SetupArenaQuest(ArenaId.CandiBorobudur, 2, 14, BossKind.SangKalaNusantara);
+        var bossObj = quests.Objectives.Last();
+        Assert.Contains("Sang Kala Nusantara", bossObj.TitleId);
+        Assert.Contains("God of Time", bossObj.TitleEn);
+
+        string tempDir = Path.Combine(Path.GetTempPath(), "sipitung_settings_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string dbPath = Path.Combine(tempDir, "settings_test.db");
+            using (var repo = new SaveRepository(dbPath))
+            {
+                repo.Profile.FieldOfView = 92f;
+                repo.Profile.MouseSensitivity = 0.0035f;
+                repo.Profile.MasterVolume = 0.65f;
+                repo.SaveProfile();
+                repo.RecordLeaderboard(new LeaderboardEntry("r1", "Pitung", GameModeKind.Campaign, ArenaId.JakartaNeraka, 25000, 3, 8, 4, DateTime.UtcNow));
+                repo.RecordLeaderboard(new LeaderboardEntry("r2", "Jawara", GameModeKind.BossRush, ArenaId.CandiBorobudur, 99500, 5, 19, 10, DateTime.UtcNow));
+            }
+            using (var repo2 = new SaveRepository(dbPath))
+            {
+                Assert.Equal(92f, repo2.Profile.FieldOfView);
+                Assert.Equal(0.0035f, repo2.Profile.MouseSensitivity);
+                var top = repo2.GetTopScores(2);
+                Assert.Equal(2, top.Count);
+                Assert.Equal("Jawara", top[0].PlayerName);
+                Assert.Equal(99500, top[0].Score);
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void AssetPipelineIntegrity_ContainsAll24GlbModels12ArtAssetsAnd10VoiceCues()
+    {
+        string assetRoot = SiPitung.Game.Rendering.AssetBank.DiscoverAssetRoot();
+        Assert.True(Directory.Exists(assetRoot), $"Asset root missing: {assetRoot}");
+
+        string[] requiredModels =
+        [
+            "wpn_golok_petir.glb", "wpn_bedil_pitung.glb", "wpn_keris_naga_api.glb",
+            "wpn_meriam_majapahit.glb", "wpn_sumpit_dayak.glb", "wpn_cakram_garuda.glb",
+            "wpn_bambu_runcing.glb", "wpn_angklung_sonic.glb", "wpn_keris_naga_sasra.glb",
+            "chr_kuntilanak.glb", "chr_genderuwo.glb", "chr_wewe_gombel.glb", "chr_buto_ijo.glb",
+            "chr_leak_bali.glb", "chr_palasik.glb", "chr_pocong_berserk.glb",
+            "boss_raja_genderuwo.glb", "boss_leak_agung.glb", "boss_panglima_laut.glb",
+            "boss_gatotkaca_korup.glb", "boss_sang_kala.glb",
+            "env_candi_bentar.glb", "env_totem_nusantara.glb", "env_jump_pad.glb"
+        ];
+        foreach (string m in requiredModels)
+            Assert.True(File.Exists(Path.Combine(assetRoot, "models", m)), $"Missing 3D GLB model: {m}");
+
+        string[] requiredArt =
+        [
+            "hero_keyart.png", "gunungan_emblem.png", "batik_pamor_tex.png", "stone_candi_tex.png",
+            "skybox_jakarta_neraka.png", "skybox_borobudur_eclipse.png", "skybox_laut_selatan.png",
+            "skybox_gunung_bromo.png", "skybox_hutan_kalimantan.png",
+            "portrait_pitung.png", "boss_sangkala.png", "boss_genderuwo.png",
+            "boss_laut_selatan.png", "boss_gatotkaca.png", "boss_leak_agung.png"
+        ];
+        foreach (string a in requiredArt)
+            Assert.True(File.Exists(Path.Combine(assetRoot, "art", a)), $"Missing 2D Art: {a}");
+
+        string[] requiredVoices =
+        [
+            "vo_breach_id.wav", "vo_breach_en.wav", "vo_glory_id.wav", "vo_glory_en.wav",
+            "vo_boss_id.wav", "vo_boss_en.wav", "vo_capture_id.wav", "vo_capture_en.wav",
+            "vo_victory_id.wav", "vo_victory_en.wav"
+        ];
+        foreach (string v in requiredVoices)
+            Assert.True(File.Exists(Path.Combine(assetRoot, "audio", "voice", v)), $"Missing Voice Cue: {v}");
+
+        Assert.True(File.Exists(Path.Combine(assetRoot, "shaders", "mythpunk_pbr.vs")));
+        Assert.True(File.Exists(Path.Combine(assetRoot, "shaders", "mythpunk_pbr.fs")));
+        Assert.True(File.Exists(Path.Combine(assetRoot, "shaders", "mythpunk_instanced.vs")));
+        Assert.True(File.Exists(Path.Combine(assetRoot, "shaders", "mythpunk_postfx.fs")));
+    }
+
+    [Fact]
+    public void BepuDynamicRigidBodiesAndHordeSessionGrain_SimulateImpulseAndWaveEscalation()
+    {
+        using var physics = new MythpunkPhysicsWorld();
+        var obstacles = MythpunkCatalog.BuildArenaGeometry(ArenaId.GunungBromo, out _, out _, out _);
+        physics.RebuildArenaGeometry(46f, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(obstacles));
+        Assert.True(physics.DynamicBodyCount >= 8);
+
+        Span<DynamicDebrisVisual> before = stackalloc DynamicDebrisVisual[16];
+        int count = physics.CopyDynamicBodyVisuals(before);
+        Assert.Equal(physics.DynamicBodyCount, count);
+
+        // Apply explosion radial impulse right next to first dynamic Pusaka crate and step BepuPhysics v2!
+        physics.ApplyRadialImpulse(before[0].Position + new Vector3(0.5f, -0.3f, 0.2f), 12f, 95f);
+        for (int step = 0; step < 15; step++)
+            physics.Step(0.016f);
+
+        Span<DynamicDebrisVisual> after = stackalloc DynamicDebrisVisual[16];
+        physics.CopyDynamicBodyVisuals(after);
+        Assert.True(Vector3.Distance(before[0].Position, after[0].Position) > 0.2f);
+
+        // Verify Dedicated Server Virtual Actor HordeSessionGrain wave & boss escalation
+        var dir = new HordeSessionGrainDirectory();
+        var grain = dir.GetOrCreate("batavia-test", ArenaId.KotaTuaBatavia);
+        grain.UpsertPlayer("conn-1", new PlayerSyncState("p1", "Si Pitung", Vector3.Zero, 0f, WeaponId.GolokPetir, 100f, 75f, 1200, StyleRank.Jawara));
+        Assert.Single(grain.Players);
+
+        HordeWaveState state = grain.Snapshot();
+        for (int k = 0; k < 12; k++) state = grain.AdvanceKill();
+        Assert.Equal(2, state.WaveNumber);
+        Assert.Single(dir.ListSessions());
+    }
+}

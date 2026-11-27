@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Si Pitung: Legends of Batavia
+GenericName=Mythpunk Arena FPS
+Comment=Fast-paced Nusantara Mythpunk Arena FPS — Created by Ariana Mischa Fadhila (Syubadubin Studios)
+Exec=/usr/bin/sipitung
+Icon=sipitung
+Terminal=false
+Categories=Game;ActionGame;Shooter;
+StartupNotify=true

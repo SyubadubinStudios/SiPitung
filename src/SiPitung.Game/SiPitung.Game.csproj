@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>SiPitung</AssemblyName>
+    <ApplicationIcon Condition="'$(RuntimeIdentifier)' == '' Or $([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('win'))">..\..\assets\art\SiPitung.ico</ApplicationIcon>
+    <Description>Si Pitung: Legends of Batavia — Fast-Paced Mythpunk Arena FPS (.NET 10 + Raylib-cs)</Description>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <GarbageCollectionAdaptationMode>1</GarbageCollectionAdaptationMode>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\SiPitung.Shared\SiPitung.Shared.csproj" />
+    <ProjectReference Include="..\SiPitung.Engine\SiPitung.Engine.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Raylib-cs" Version="7.0.1" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.5" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="..\..\assets\**" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" Link="assets\%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

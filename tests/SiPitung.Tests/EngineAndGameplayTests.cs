@@ -324,4 +324,50 @@ public sealed class EngineAndGameplayTests
         Assert.Equal(CharacterAnimClip.Stagger, world.Enemies[staggered.Index].AnimClip);
         Assert.True(File.Exists(Path.Combine(SiPitung.Game.Rendering.AssetBank.DiscoverAssetRoot(), "models", "chr_si_pitung.glb")));
     }
+
+    [Fact]
+    public void ArenaBounds_PhaseBlinkEscortSpawnBurnKillAndNanGuard_NeverTrapEnemiesOutsideArena()
+    {
+        using var world = new EcsWorld(64);
+        using var physics = new MythpunkPhysicsWorld();
+        var obstacles = MythpunkCatalog.BuildArenaGeometry(ArenaId.JakartaNeraka, out _, out _, out _);
+        physics.RebuildArenaGeometry(46f, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(obstacles));
+        var ai = new MythpunkAiSystem();
+        var projs = new List<(Vector3, Vector3, float, float, Vector3)>();
+
+        // 1. Boss escort spawn requested outside outer wall (-49, 0, -45) must resolve strictly inside playable arena!
+        Vector3 safeEscort = physics.FindSafePosition(new Vector3(-49f, 0.2f, -45f), 0.7f, 2.2f);
+        Assert.InRange(safeEscort.X, -44f, 44f);
+        Assert.InRange(safeEscort.Z, -44f, 44f);
+
+        // 2. Spawn requested inside a solid tall pillar (-28, 0.2, -34) must push cleanly outside!
+        Vector3 safePillar = physics.FindSafePosition(new Vector3(-28f, 0.2f, -34f), 0.9f, 2.5f);
+        Assert.True(MathF.Abs(safePillar.X - (-28f)) > 2.2f || MathF.Abs(safePillar.Z - (-34f)) > 2.2f);
+
+        // 3. Kuntilanak PhaseBlink near perimeter wall must remain strictly inside arena!
+        var kunti = world.Spawn(ComponentMask.Transform | ComponentMask.Velocity | ComponentMask.Health | ComponentMask.Enemy);
+        world.Transforms[kunti.Index] = new TransformComponent { Position = new Vector3(43.5f, 1.5f, 0f), Scale = Vector3.One, Radius = 0.65f, Height = 2.1f };
+        world.Velocities[kunti.Index] = new VelocityComponent { Flying = true };
+        world.Healths[kunti.Index] = new HealthComponent { Current = 100f, Max = 100f };
+        world.Enemies[kunti.Index] = new EnemyAiComponent { Kind = EnemyKind.Kuntilanak, CurrentAction = AiActionType.PhaseBlink, ActionTimer = 1f, StrafeSign = 1f };
+
+        // 4. Burning low-HP enemy must drop cleanly to 0 HP!
+        var burning = world.Spawn(ComponentMask.Transform | ComponentMask.Velocity | ComponentMask.Health | ComponentMask.Enemy);
+        world.Transforms[burning.Index] = new TransformComponent { Position = new Vector3(0f, 0f, -8f), Scale = Vector3.One, Radius = 0.8f, Height = 2.2f };
+        world.Healths[burning.Index] = new HealthComponent { Current = 1f, Max = 100f, BurnTimer = 1f };
+        world.Enemies[burning.Index] = new EnemyAiComponent { Kind = EnemyKind.Genderuwo };
+
+        float dmg = 0f;
+        Vector3 kb = Vector3.Zero;
+        ai.Update(world, physics, new Vector3(0f, 0f, 10f), 50f, false, 0.2f, projs, ref dmg, ref kb);
+
+        Assert.InRange(world.Transforms[kunti.Index].Position.X, -44.5f, 44.5f);
+        Assert.InRange(world.Transforms[kunti.Index].Position.Z, -44.5f, 44.5f);
+        Assert.Equal(0f, world.Healths[burning.Index].Current);
+
+        // 5. NaN position recovery guard
+        Vector3 badVel = new(float.NaN, 0f, 0f);
+        Vector3 recovered = physics.ResolveCharacterMove(new Vector3(float.NaN, 0f, 0f), ref badVel, 0.8f, 2.2f, 0.016f, out _);
+        Assert.True(float.IsFinite(recovered.X) && float.IsFinite(recovered.Y) && float.IsFinite(recovered.Z));
+    }
 }

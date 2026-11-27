@@ -132,6 +132,9 @@ public sealed class MythpunkAiSystem
             ref var hp = ref healths[i];
             ref var ai = ref enemies[i];
 
+            if (hp.Current <= 0f)
+                continue;
+
             ai.EnragedByTotem = totemActive;
             float speedMul = totemActive ? 1.28f : 1.0f;
 
@@ -140,11 +143,19 @@ public sealed class MythpunkAiSystem
             {
                 hp.BurnTimer -= dt;
                 hp.Current -= 14f * dt;
+                if (hp.Current <= 0f)
+                {
+                    hp.Current = 0f;
+                    continue;
+                }
             }
             if (hp.FreezeTimer > 0f)
             {
                 hp.FreezeTimer -= dt;
                 vel.Linear *= 0.85f;
+                Vector3 fVel = vel.Linear + vel.Knockback;
+                tr.Position = physics.ResolveCharacterMove(tr.Position, ref fVel, tr.Radius, tr.Height, dt, out bool fGrounded);
+                vel.Grounded = fGrounded;
                 continue;
             }
             if (hp.StaggerTimer > 0f)
@@ -155,6 +166,11 @@ public sealed class MythpunkAiSystem
                 ai.AnimTime += dt;
                 vel.Linear.X *= 0.82f;
                 vel.Linear.Z *= 0.82f;
+                if (!vel.Flying) vel.Linear.Y -= 24f * dt;
+                Vector3 sVel = vel.Linear + vel.Knockback;
+                tr.Position = physics.ResolveCharacterMove(tr.Position, ref sVel, tr.Radius, tr.Height, dt, out bool sGrounded);
+                vel.Grounded = sGrounded;
+                if (!vel.Flying) vel.Linear.Y = sVel.Y;
                 continue;
             }
 
@@ -183,7 +199,8 @@ public sealed class MythpunkAiSystem
                 speedMul *= 1f + (ai.Phase - 1) * 0.18f;
             }
 
-            bool hasLos = !physics.RayHitsObstacle(tr.Position + new Vector3(0, 1.3f, 0), Vector3.Normalize(toPlayer + new Vector3(0, 0.5f, 0)), MathF.Min(dist, 36f), out _);
+            Vector3 losDir = SafeNormalize(toPlayer + new Vector3(0, 0.5f, 0), dirToPlayer);
+            bool hasLos = !physics.RayHitsObstacle(tr.Position + new Vector3(0, 1.3f, 0), losDir, MathF.Min(dist, 36f), out _);
             float meleeRange = tr.Radius + 2.35f;
             float optimalRange = ai.Kind is EnemyKind.LeakBali or EnemyKind.Kuntilanak or EnemyKind.WeweGombel ? 18f : 4f;
 
@@ -218,14 +235,15 @@ public sealed class MythpunkAiSystem
                     break;
 
                 case AiActionType.Flank:
-                    Vector3 flankDir = Vector3.Normalize(steer * 0.45f + right * (ai.StrafeSign == 0 ? 1f : ai.StrafeSign) * 0.88f);
+                    Vector3 flankDir = SafeNormalize(steer * 0.45f + right * (ai.StrafeSign == 0 ? 1f : ai.StrafeSign) * 0.88f, steer);
                     vel.Linear.X = flankDir.X * (moveSpeed * 0.92f);
                     vel.Linear.Z = flankDir.Z * (moveSpeed * 0.92f);
                     break;
 
                 case AiActionType.PhaseBlink:
-                    // Kuntilanak ghostly blink side-step!
-                    tr.Position += right * (ai.StrafeSign * 5.5f) + dirToPlayer * 2.5f;
+                    // Kuntilanak ghostly blink side-step — clamped safely inside arena & outside solid pillars!
+                    Vector3 blinkTarget = tr.Position + right * (ai.StrafeSign * 5.5f) + dirToPlayer * 2.5f;
+                    tr.Position = physics.FindSafePosition(blinkTarget, tr.Radius, tr.Height);
                     ai.StrafeSign = -ai.StrafeSign;
                     ai.SpecialCooldown = 4.2f;
                     break;
@@ -270,13 +288,13 @@ public sealed class MythpunkAiSystem
                     if (ai.AttackCooldown <= 0f)
                     {
                         Vector3 muzzle = tr.Position + new Vector3(0f, tr.Height * 0.68f, 0f) + dirToPlayer * 0.8f;
-                        Vector3 aim = Vector3.Normalize((playerPos + new Vector3(0f, 1.0f, 0f)) - muzzle);
+                        Vector3 aim = SafeNormalize((playerPos + new Vector3(0f, 1.0f, 0f)) - muzzle, dirToPlayer);
                         int count = ai.Boss != BossKind.None ? (1 + ai.Phase * 2) : 1;
                         Vector3 pCol = ai.Kind == EnemyKind.Kuntilanak ? new Vector3(0.15f, 0.95f, 0.88f) : new Vector3(1.0f, 0.32f, 0.08f);
                         for (int s = 0; s < count; s++)
                         {
                             float spread = (s - (count - 1) * 0.5f) * 0.11f;
-                            Vector3 shotDir = Vector3.Normalize(aim + right * spread);
+                            Vector3 shotDir = SafeNormalize(aim + right * spread, aim);
                             spawnedEnemyProjectiles.Add((muzzle, shotDir, 24f + ai.Phase * 3f, ai.Boss != BossKind.None ? 14f : 9f, pCol));
                         }
                         ai.AttackCooldown = ai.Boss != BossKind.None ? MathF.Max(0.65f, 1.45f - ai.Phase * 0.25f) : 1.85f;
@@ -331,6 +349,12 @@ public sealed class MythpunkAiSystem
             };
             ai.AnimTime += dt * animSpeedMul;
         }
+    }
+
+    private static Vector3 SafeNormalize(Vector3 v, Vector3 fallback)
+    {
+        float lenSq = v.LengthSquared();
+        return lenSq > 1e-6f && float.IsFinite(lenSq) ? v / MathF.Sqrt(lenSq) : fallback;
     }
 
     private static float GetBaseSpeed(EnemyKind kind, BossKind boss)

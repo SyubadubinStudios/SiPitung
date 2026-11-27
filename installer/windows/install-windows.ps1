@@ -16,7 +16,7 @@ if (-not (Test-Path (Join-Path $payloadDir 'SiPitung.exe'))) {
 
 $appName = 'Si Pitung: Legends of Batavia'
 $publisher = 'Syubadubin Studios (Ariana Mischa Fadhila)'
-$version = '1.3.0'
+$version = '1.3.1'
 if (Test-Path (Join-Path $scriptDir 'VERSION.txt')) {
     $version = (Get-Content (Join-Path $scriptDir 'VERSION.txt') -Raw).Trim()
 }

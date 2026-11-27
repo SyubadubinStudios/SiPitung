@@ -2,13 +2,13 @@
 ; Created by Ariana Mischa Fadhila from Syubadubin Studios
 
 #ifndef AppVersion
-  #define AppVersion "1.3.0"
+  #define AppVersion "1.3.1"
 #endif
 #ifndef PublishDir
   #define PublishDir "..\dist\staging\win-x64"
 #endif
 #ifndef OutputDir
-  #define OutputDir "..\dist\v1.3.0"
+  #define OutputDir "..\dist\v1.3.1"
 #endif
 
 #define AppName "Si Pitung: Legends of Batavia"

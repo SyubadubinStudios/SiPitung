@@ -923,21 +923,22 @@ public sealed class MythpunkUiSystem
     // =========================================================================
     public void DrawCombatHud(CombatSession session, Camera3D cam, int sw, int sh)
     {
-        // 3D-Projected Floating Enemy Health & Stagger Bars (for damaged / glory-killable / capturable demons!)
+        // 3D-Projected Floating Enemy Health & Stagger Bars (and final-straggler locator when <= 3 hostiles remain!)
         var eMasks = session.World.Masks;
         var eTransforms = session.World.Transforms;
         var eHealths = session.World.Healths;
         Vector3 camFwd = Vector3.Normalize(cam.Target - cam.Position);
+        bool showLastHostileMarkers = session.AliveEnemiesCount is > 0 and <= 3;
         for (int i = 0; i < eMasks.Length; i++)
         {
             if ((eMasks[i] & SiPitung.Engine.Ecs.ComponentMask.Enemy) == 0 || (eMasks[i] & SiPitung.Engine.Ecs.ComponentMask.Boss) != 0)
                 continue;
             ref readonly var hp = ref eHealths[i];
-            if (hp.Current <= 0f || (hp.Current >= hp.Max * 0.99f && !hp.IsGloryKillable))
+            if (hp.Current <= 0f || (!showLastHostileMarkers && hp.Current >= hp.Max * 0.99f && !hp.IsGloryKillable))
                 continue;
             Vector3 headWorld = eTransforms[i].Position + new Vector3(0f, eTransforms[i].Height + 0.45f, 0f);
             Vector3 toHead = headWorld - cam.Position;
-            if (Vector3.Dot(toHead, camFwd) <= 0.5f || toHead.LengthSquared() > 1600f)
+            if (Vector3.Dot(toHead, camFwd) <= 0.5f || (!showLastHostileMarkers && toHead.LengthSquared() > 1600f))
                 continue;
             Vector2 sp = Raylib.GetWorldToScreen(headWorld, cam);
             if (sp.X < 40 || sp.X > sw - 40 || sp.Y < 40 || sp.Y > sh - 40)
@@ -949,6 +950,8 @@ public sealed class MythpunkUiSystem
             Color fillCol = hp.IsGloryKillable ? KuninganPusaka : (hp.IsCapturable ? SinarGaib : BaraNaga);
             Raylib.DrawRectangleRounded(new Rectangle(bg.X + 1f, bg.Y + 1f, (bg.Width - 2f) * Math.Clamp(hp.Current / hp.Max, 0f, 1f), bg.Height - 2f), 0.5f, 4, fillCol);
             Raylib.DrawRectangleRoundedLinesEx(bg, 0.5f, 4, 1f, fillCol);
+            if (showLastHostileMarkers)
+                DrawDiamond(new Vector2(sp.X, sp.Y - 22f), 5.5f, KuninganPusaka);
         }
 
         var popups = session.Popups;
@@ -962,12 +965,17 @@ public sealed class MythpunkUiSystem
             }
         }
 
-        // Top-Left: Quest Objectives & Arena Wave Status (dynamic height so Co-op Squad status never overlaps!)
+        // Top-Left: Quest Objectives, Arena Wave & Live Remaining Hostiles Counter
         float questH = 46f + session.Quests.Objectives.Count * 21f + (session.CompanionActive ? 24f : 4f);
-        Rectangle questBox = new(24f, 20f, 385f, questH);
+        Rectangle questBox = new(24f, 20f, 405f, questH);
         DrawPusakaPanel(questBox, KuninganPusaka, 0.82f);
-        string waveHdr = $"{Loc.ArenaName(session.CurrentArena)}  •  {Loc.Pick("GELOMBANG", "WAVE")} {session.CurrentWave}/{session.TotalWavesInArena}";
-        Raylib.DrawTextEx(_assets.FontDisplay, waveHdr, new Vector2(questBox.X + 16f, questBox.Y + 12f), 15f, 1.1f, KuninganPusaka);
+        string waveHdr = $"{Loc.ArenaName(session.CurrentArena)}  •  {Loc.Pick("GEL", "WAVE")} {session.CurrentWave}/{session.TotalWavesInArena}";
+        Raylib.DrawTextEx(_assets.FontDisplay, waveHdr, new Vector2(questBox.X + 16f, questBox.Y + 12f), 14.5f, 1.0f, KuninganPusaka);
+
+        string remBadge = $"{Loc.Pick("MUSUH", "FOES")}: {session.AliveEnemiesCount}";
+        Color remCol = session.AliveEnemiesCount <= 2 ? GiokSakti : BaraNaga;
+        float remW = Raylib.MeasureTextEx(_assets.FontMono, remBadge, 14f, 0.8f).X;
+        Raylib.DrawTextEx(_assets.FontMono, remBadge, new Vector2(questBox.X + questBox.Width - remW - 14f, questBox.Y + 12f), 14f, 0.8f, remCol);
 
         float qy = questBox.Y + 38f;
         foreach (var q in session.Quests.Objectives)

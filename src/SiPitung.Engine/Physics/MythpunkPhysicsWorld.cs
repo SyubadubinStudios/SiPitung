@@ -298,9 +298,20 @@ public sealed class MythpunkPhysicsWorld : IDisposable
     /// </summary>
     public Vector3 ResolveCharacterMove(Vector3 currentPos, ref Vector3 velocity, float radius, float height, float dt, out bool grounded)
     {
+        // Guard against any non-finite vector corruption (NaN/Infinity) so entities can never vanish!
+        if (!float.IsFinite(currentPos.X) || !float.IsFinite(currentPos.Y) || !float.IsFinite(currentPos.Z))
+            currentPos = new Vector3(0f, 0.2f, -10f);
+        if (!float.IsFinite(velocity.X) || !float.IsFinite(velocity.Y) || !float.IsFinite(velocity.Z))
+            velocity = Vector3.Zero;
+
         Vector3 next = currentPos + velocity * dt;
         grounded = false;
         float floorY = 0f;
+
+        // Strictly inside outer perimeter walls (walls sit at ±ArenaHalfExtent with HalfExtent 1.2f -> inner face at ArenaHalfExtent - 1.2f)
+        float bound = MathF.Max(4f, ArenaHalfExtent - 1.35f - radius);
+        next.X = Math.Clamp(next.X, -bound, bound);
+        next.Z = Math.Clamp(next.Z, -bound, bound);
 
         for (int i = 0; i < _obstacles.Count; i++)
         {
@@ -337,8 +348,7 @@ public sealed class MythpunkPhysicsWorld : IDisposable
             }
         }
 
-        // Clamp within arena boundary walls
-        float bound = ArenaHalfExtent - radius - 0.6f;
+        // Final strict inner-arena clamp so no obstacle push can ever eject an entity outside the perimeter walls!
         next.X = Math.Clamp(next.X, -bound, bound);
         next.Z = Math.Clamp(next.Z, -bound, bound);
 
@@ -356,6 +366,59 @@ public sealed class MythpunkPhysicsWorld : IDisposable
         }
 
         return next;
+    }
+
+    /// <summary>
+    /// Guarantees any spawned or teleported character lands strictly inside playable arena bounds and outside solid walls/pillars.
+    /// </summary>
+    public Vector3 FindSafePosition(Vector3 desired, float radius, float height)
+    {
+        if (!float.IsFinite(desired.X) || !float.IsFinite(desired.Y) || !float.IsFinite(desired.Z))
+            desired = new Vector3(0f, 0.2f, -14f);
+
+        float bound = MathF.Max(4f, ArenaHalfExtent - 2.2f - radius);
+        Vector3 candidate = new(
+            Math.Clamp(desired.X, -bound, bound),
+            Math.Clamp(desired.Y, 0.05f, 6.0f),
+            Math.Clamp(desired.Z, -bound, bound));
+
+        // Resolve out of any solid obstacle (pillars/overpasses/walls) iteratively
+        for (int iter = 0; iter < 4; iter++)
+        {
+            bool collided = false;
+            for (int i = 0; i < _obstacles.Count; i++)
+            {
+                var obs = _obstacles[i];
+                float minX = obs.Center.X - obs.HalfExtents.X - radius - 0.35f;
+                float maxX = obs.Center.X + obs.HalfExtents.X + radius + 0.35f;
+                float minZ = obs.Center.Z - obs.HalfExtents.Z - radius - 0.35f;
+                float maxZ = obs.Center.Z + obs.HalfExtents.Z + radius + 0.35f;
+                float topY = obs.Center.Y + obs.HalfExtents.Y;
+                float botY = obs.Center.Y - obs.HalfExtents.Y;
+
+                if (candidate.X > minX && candidate.X < maxX && candidate.Z > minZ && candidate.Z < maxZ && candidate.Y < topY && candidate.Y + height > botY)
+                {
+                    collided = true;
+                    // Low platforms (like central altar/terraces): place cleanly on top!
+                    if (topY <= 2.3f)
+                    {
+                        candidate.Y = topY + 0.05f;
+                    }
+                    else
+                    {
+                        // Tall pillar or wall: push toward arena center
+                        Vector2 toCenter = new(-candidate.X, -candidate.Z);
+                        float len = toCenter.Length();
+                        Vector2 push = len > 0.1f ? toCenter / len : new Vector2(0f, 1f);
+                        candidate.X = Math.Clamp(candidate.X + push.X * (obs.HalfExtents.X + radius + 1.2f), -bound, bound);
+                        candidate.Z = Math.Clamp(candidate.Z + push.Y * (obs.HalfExtents.Z + radius + 1.2f), -bound, bound);
+                    }
+                }
+            }
+            if (!collided) break;
+        }
+
+        return candidate;
     }
 
     public bool RayHitsObstacle(Vector3 origin, Vector3 direction, float maxDist, out float hitDist)

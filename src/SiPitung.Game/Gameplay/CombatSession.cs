@@ -72,6 +72,8 @@ public sealed class CombatSession : IDisposable
     private float _jumpPadCooldown;
     public int CurrentWave { get; private set; } = 1;
     public int TotalWavesInArena { get; private set; } = 3;
+    public int AliveEnemiesCount { get; private set; }
+    public int AliveTotemsCount { get; private set; }
     public bool ArenaCleared { get; private set; }
     public bool PlayerDefeated { get; private set; }
     public bool IsFinalCampaignVictory => ArenaCleared && Mode == GameModeKind.Campaign && CurrentArena == ArenaId.CandiBorobudur;
@@ -318,9 +320,12 @@ public sealed class CombatSession : IDisposable
                 _ => (95f, 0.55f, 1.7f, 1.0f, true) // Palasik
             };
 
+        Vector3 safePos = Physics.FindSafePosition(pos, radius, height);
+        if (flying && safePos.Y < 1.1f) safePos.Y = 1.35f;
+
         World.Transforms[id.Index] = new TransformComponent
         {
-            Position = pos,
+            Position = safePos,
             Scale = new Vector3(scale),
             Radius = radius,
             Height = height
@@ -374,6 +379,22 @@ public sealed class CombatSession : IDisposable
             Announce(Loc.Pick("PERINGATAN BOSS: ", "BOSS WARNING: ") + Loc.BossName(Theme.GuardianBoss), 3.8f);
             _assets.PlayLocalizedVoice("vo_boss", 0.94f, 0.9f);
         }
+
+        // Update live counts immediately so HUD displays the newly spawned wave without 1-frame delay
+        RecountActiveHostiles();
+    }
+
+    private void RecountActiveHostiles()
+    {
+        var masks = World.Masks;
+        int e = 0, t = 0;
+        for (int i = 0; i < masks.Length; i++)
+        {
+            if ((masks[i] & ComponentMask.Enemy) != 0 && World.Healths[i].Current > 0f) e++;
+            if ((masks[i] & ComponentMask.Totem) != 0 && World.Healths[i].Current > 0f) t++;
+        }
+        AliveEnemiesCount = e;
+        AliveTotemsCount = t;
     }
 
     public Vector3 GetForwardVector() => Vector3.Normalize(new Vector3(
@@ -1285,7 +1306,8 @@ public sealed class CombatSession : IDisposable
                         }
                         else
                         {
-                            HurtPlayer(pr.Damage, Vector3.Normalize(vel.Linear) * 4f);
+                            Vector3 knock = vel.Linear.LengthSquared() > 0.001f ? Vector3.Normalize(vel.Linear) * 4f : Vector3.Zero;
+                            HurtPlayer(pr.Damage, knock);
                             World.QueueDestroy(i);
                         }
                     }
@@ -1333,19 +1355,22 @@ public sealed class CombatSession : IDisposable
     private void StepEnemiesAndTotems(float dt)
     {
         var masks = World.Masks;
-        int aliveEnemies = 0;
-        int aliveTotems = 0;
-        for (int i = 0; i < masks.Length; i++)
-        {
-            if ((masks[i] & ComponentMask.Enemy) != 0 && World.Healths[i].Current > 0f) aliveEnemies++;
-            if ((masks[i] & ComponentMask.Totem) != 0 && World.Healths[i].Current > 0f) aliveTotems++;
-        }
+        RecountActiveHostiles();
 
         _enemyShotBuffer.Clear();
         float meleeDmg = 0f;
         Vector3 meleeKnock = Vector3.Zero;
 
-        AiSystem.Update(World, Physics, PlayerPos, Shield, aliveTotems > 0, dt, _enemyShotBuffer, ref meleeDmg, ref meleeKnock);
+        AiSystem.Update(World, Physics, PlayerPos, Shield, AliveTotemsCount > 0, dt, _enemyShotBuffer, ref meleeDmg, ref meleeKnock);
+
+        // Properly finalize any enemy killed by Burn DOT inside AiSystem.Update (credits kill, quest, loot & destroys ECS slot!)
+        for (int i = 0; i < masks.Length; i++)
+        {
+            if ((masks[i] & ComponentMask.Enemy) != 0 && World.Healths[i].Current <= 0f && !float.IsNegativeInfinity(World.Healths[i].Current))
+            {
+                FinalizeEntityDeath(i, new Color(255, 110, 32, 255), wasGloryKill: false, wasSpiritCapture: false);
+            }
+        }
 
         if (meleeDmg > 0f)
         {
@@ -1360,7 +1385,7 @@ public sealed class CombatSession : IDisposable
             }
         }
 
-        // Boss Phase-2 & Phase-3 Signature Transition Burst (Radial Bullet-Hell Ring + Shockwave + Escorts!)
+        // Boss Phase-2 & Phase-3 Signature Transition Burst (Radial Bullet-Hell Ring + Shockwave + Safe-Bounded Escorts!)
         if (TryGetActiveBoss(out BossKind activeBoss, out _, out int curPhase) && curPhase > _lastBossPhaseSeen)
         {
             _lastBossPhaseSeen = curPhase;
@@ -1404,8 +1429,11 @@ public sealed class CombatSession : IDisposable
             };
         }
 
+        // Re-count AFTER AI updates, burn kills, and boss phase spawns for exact wave completion check!
+        RecountActiveHostiles();
+
         // Check Wave Advancement / Arena Victory
-        if (aliveEnemies == 0 && !ArenaCleared)
+        if (AliveEnemiesCount == 0 && !ArenaCleared)
         {
             if (CurrentWave < TotalWavesInArena)
             {
@@ -1413,12 +1441,25 @@ public sealed class CombatSession : IDisposable
                 if (Mode == GameModeKind.HordeCoop && CurrentWave > _saveRepo.Profile.BestHordeWave)
                     _saveRepo.Profile.BestHordeWave = CurrentWave;
 
-                Announce(Loc.Pick($"GELOMBANG {CurrentWave} DATANG!", $"WAVE {CurrentWave} INCOMING!"), 2.8f);
+                Announce(Loc.Pick($"GELOMBANG {CurrentWave}/{TotalWavesInArena} DATANG!", $"WAVE {CurrentWave}/{TotalWavesInArena} INCOMING!"), 2.8f);
                 SpawnWave(CurrentWave);
             }
             else
             {
+                // Auto-shatter any remaining dimensional totems cleanly upon arena liberation!
+                for (int i = 0; i < masks.Length; i++)
+                {
+                    if ((masks[i] & ComponentMask.Totem) != 0 && World.Healths[i].Current > 0f)
+                    {
+                        World.Healths[i].Current = 0f;
+                        FinalizeEntityDeath(i, new Color(255, 200, 50, 255), false, false);
+                    }
+                }
+                RecountActiveHostiles();
+
                 ArenaCleared = true;
+                if (Mode == GameModeKind.Campaign)
+                    _saveRepo.Profile.CampaignStage = Math.Max(_saveRepo.Profile.CampaignStage, (int)CurrentArena + 1);
                 _saveRepo.Profile.GobogCoins += 250;
                 MatchGobogEarned += 250;
                 _saveRepo.Profile.SpiritCrystals += 2;
@@ -1530,50 +1571,58 @@ public sealed class CombatSession : IDisposable
 
         if (hp.Current <= 0f)
         {
-            bool isTotem = (World.Masks[idx] & ComponentMask.Totem) != 0;
-            bool isBoss = (World.Masks[idx] & ComponentMask.Boss) != 0;
-
-            Physics.SpawnGibBurst(pos, new Vector3(fxCol.R / 255f, fxCol.G / 255f, fxCol.B / 255f), isBoss ? 28 : 12, isBoss ? 22f : 13f);
-            Vfx.SpawnBatikShockwave(World.Transforms[idx].Position, fxCol, isBoss ? 9f : 3.2f, 0.48f);
-
-            if (isTotem)
-            {
-                Quests.Advance("totems", 1);
-                AddStyle(22f, Loc.Pick("SEGEL KORUP HANCUR!", "TOTEM SHATTERED!"));
-                Score += 500;
-            }
-            else
-            {
-                _saveRepo.Profile.TotalKills++;
-                MatchKills++;
-                int gobogReward = isBoss ? 120 : 12;
-                _saveRepo.Profile.GobogCoins += gobogReward;
-                MatchGobogEarned += gobogReward;
-                EngineTelemetry.KillsCounter.Add(1);
-                Quests.Advance("purge", 1);
-                if (isBoss) Quests.Advance("boss", 1);
-
-                int pts = isBoss ? 2500 : (wasGloryKill ? 350 : (wasSpiritCapture ? 400 : 150));
-                Score += (int)(pts * (1f + (int)CurrentRank * 0.25f));
-                AddStyle(isBoss ? 45f : 9f, isBoss ? Loc.Pick("PENGUASA GAIB TUMBANG!", "BOSS VANQUISHED!") : "");
-
-                HitmarkerTimer = 0.26f;
-                HitmarkerIsKill = true;
-                string eLabel = isBoss ? Loc.BossName(World.Enemies[idx].Boss) : Loc.EnemyName(World.Enemies[idx].Kind);
-                string tag = wasGloryKill ? "GLORY KILL" : (wasSpiritCapture ? Loc.Pick("ROH TERSEGEL", "CAPTURED") : Loc.Pick("TUMPAS", "SLAIN"));
-                PushKillFeed($"+{pts} {tag} • {eLabel}", wasGloryKill ? new Color(255, 198, 48, 255) : (wasSpiritCapture ? new Color(28, 238, 215, 255) : new Color(243, 236, 224, 255)));
-
-                // Spawn fountain of Jamu Health / Batik Shield / Gobog pickups!
-                SpawnLootDrop(World.Transforms[idx].Position, wasGloryKill ? PickupKind.HealthJamu : (idx % 3 == 0 ? PickupKind.BatikShield : PickupKind.AmmoPack), wasGloryKill ? 25f : 18f);
-                if (wasGloryKill)
-                    SpawnLootDrop(World.Transforms[idx].Position + new Vector3(0.6f, 0, 0.4f), PickupKind.GobogCoin, 25f);
-
-                if (_hubConnection?.State == HubConnectionState.Connected)
-                    _ = _hubConnection.SendAsync("ReportEnemySlain", "batavia-prime", wasGloryKill, wasSpiritCapture);
-            }
-
-            World.QueueDestroy(idx);
+            FinalizeEntityDeath(idx, fxCol, wasGloryKill, wasSpiritCapture);
         }
+    }
+
+    private void FinalizeEntityDeath(int idx, Color fxCol, bool wasGloryKill, bool wasSpiritCapture)
+    {
+        if (World.Masks[idx] == ComponentMask.None || float.IsNegativeInfinity(World.Healths[idx].Current)) return;
+        World.Healths[idx].Current = float.NegativeInfinity;
+        bool isTotem = (World.Masks[idx] & ComponentMask.Totem) != 0;
+        bool isBoss = (World.Masks[idx] & ComponentMask.Boss) != 0;
+        Vector3 pos = World.Transforms[idx].Position + new Vector3(0f, World.Transforms[idx].Height * 0.6f, 0f);
+
+        Physics.SpawnGibBurst(pos, new Vector3(fxCol.R / 255f, fxCol.G / 255f, fxCol.B / 255f), isBoss ? 28 : 12, isBoss ? 22f : 13f);
+        Vfx.SpawnBatikShockwave(World.Transforms[idx].Position, fxCol, isBoss ? 9f : 3.2f, 0.48f);
+
+        if (isTotem)
+        {
+            Quests.Advance("totems", 1);
+            AddStyle(22f, Loc.Pick("SEGEL KORUP HANCUR!", "TOTEM SHATTERED!"));
+            Score += 500;
+        }
+        else
+        {
+            _saveRepo.Profile.TotalKills++;
+            MatchKills++;
+            int gobogReward = isBoss ? 120 : 12;
+            _saveRepo.Profile.GobogCoins += gobogReward;
+            MatchGobogEarned += gobogReward;
+            EngineTelemetry.KillsCounter.Add(1);
+            Quests.Advance("purge", 1);
+            if (isBoss) Quests.Advance("boss", 1);
+
+            int pts = isBoss ? 2500 : (wasGloryKill ? 350 : (wasSpiritCapture ? 400 : 150));
+            Score += (int)(pts * (1f + (int)CurrentRank * 0.25f));
+            AddStyle(isBoss ? 45f : 9f, isBoss ? Loc.Pick("PENGUASA GAIB TUMBANG!", "BOSS VANQUISHED!") : "");
+
+            HitmarkerTimer = 0.26f;
+            HitmarkerIsKill = true;
+            string eLabel = isBoss ? Loc.BossName(World.Enemies[idx].Boss) : Loc.EnemyName(World.Enemies[idx].Kind);
+            string tag = wasGloryKill ? "GLORY KILL" : (wasSpiritCapture ? Loc.Pick("ROH TERSEGEL", "CAPTURED") : Loc.Pick("TUMPAS", "SLAIN"));
+            PushKillFeed($"+{pts} {tag} • {eLabel}", wasGloryKill ? new Color(255, 198, 48, 255) : (wasSpiritCapture ? new Color(28, 238, 215, 255) : new Color(243, 236, 224, 255)));
+
+            // Spawn fountain of Jamu Health / Batik Shield / Gobog pickups!
+            SpawnLootDrop(World.Transforms[idx].Position, wasGloryKill ? PickupKind.HealthJamu : (idx % 3 == 0 ? PickupKind.BatikShield : PickupKind.AmmoPack), wasGloryKill ? 25f : 18f);
+            if (wasGloryKill)
+                SpawnLootDrop(World.Transforms[idx].Position + new Vector3(0.6f, 0, 0.4f), PickupKind.GobogCoin, 25f);
+
+            if (_hubConnection?.State == HubConnectionState.Connected)
+                _ = _hubConnection.SendAsync("ReportEnemySlain", "batavia-prime", wasGloryKill, wasSpiritCapture);
+        }
+
+        World.QueueDestroy(idx);
     }
 
     private void SpawnLootDrop(Vector3 pos, PickupKind kind, float amount)

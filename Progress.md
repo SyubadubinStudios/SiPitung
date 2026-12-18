@@ -42,3 +42,30 @@
    - **BenchmarkDotNet (`SiPitung.Benchmarks`, `.NET 10.0.12 X64 RyuJIT AVX2`)**: ✅ **33.72 μs** mean per 256-entity ECS + SpatialGrid + AI tick, **0 B Allocated** (`GC Gen0/1/2 = 0/0/0`).
    - **Dedicated Co-op Server (`SiPitung.Server` + `deploy/docker-compose.yml`)**: ✅ Live REST & SignalR endpoints verified online with pluggable PostgreSQL/Redis/LiteDB storage backend.
    - **Live Unclipped 1600×900 GPU FBO Screenshots**: ✅ All 9 screenshots (`01_main_menu.png` .. `09_gunung_bromo_gatotkaca.png`) + `blender_3d_showcase.png` visually audited with 100% valid markdown links.
+
+---
+
+## Android Port & Google Play Package (v1.3.2, versionCode 10302) — 18 Dec 2026
+
+1. **Native runtime:** raylib 5.5 built with NDK r29 for `arm64-v8a` (OpenGL ES 3, 16 KB page-aligned) by `installer/android/build-raylib-android.ps1`. It includes small patches for GLES3 contexts, absolute-path `fopen` and audio pause on focus loss. A C shim (`installer/android/native/sipitung_android_shim.c`) hands raylib's `main()` to managed code.
+2. **Host app `src/SiPitung.Android`:** a `NativeActivity` (.NET 10 for Android, Mono full AOT in Release). It compiles the shared `SiPitung.Game` sources, unpacks `assets/` into private storage on first launch (with a progress screen), and runs in immersive landscape mode with adaptive launcher icons and ID/EN strings.
+3. **Shared game changes (desktop behaviour unchanged):**
+   - `GameLaunchOptions` boot path.
+   - `Platform/GameInput` abstraction and a `Platform/TouchControls` overlay: floating stick, drag-aim, fire button that also aims, action buttons, tap-to-swap weapon panel, touch weapon wheel and Back-to-pause.
+   - Runtime GLSL 330 → GLSL ES 300 shader rewrite.
+   - Touch-only aim assist and touch-aware HUD hints.
+   - Auto-pause on resume.
+   - Logs are mirrored to logcat.
+   - Enemy "personal space" so melee enemies no longer clip into the first-person camera.
+4. **Fixed during device testing:** tapping an arena card launched the *next* arena. After launching, `DisableCursor` re-centred the touch pointer onto the neighbouring card in the same frame. Cursor capture is now desktop-only, and the card loop exits after a launch.
+5. **Tooling:**
+   - `installer/android/build-android.ps1`: upload keystore, signed `.aab` + `.apk`, SHA-256 sums.
+   - `installer/android/deploy-device.ps1`: adb install that auto-approves vendor (Huawei/AppGallery) install prompts.
+   - `installer/android/generate_android_art.py`: icons and feature graphic.
+   - `installer/android/make_store_screenshots.py`: Play screenshot sets.
+6. **Play Store package:** `fastlane/metadata/android/{id,en-US}` (title, short and full descriptions, changelog, icon, feature graphic, and 8 phone, 8 7-inch and 8 10-inch screenshots captured from a real Huawei MatePad running the release build). Also `store/playstore/PLAY_CONSOLE_GUIDE.md` (content rating, data safety, release checklist) and a bilingual privacy policy page.
+7. **Verification:**
+   - Release APK installs and runs on a Huawei MatePad (Android 10, Mali-G51): boot, menus, all 6 arenas, touch combat.
+   - About 30–36 FPS on that GPU.
+   - `apksigner verify` OK; `zipalign -c -P 16` OK; targetSdk 36.
+   - Desktop Release build: 0 errors. `dotnet test`: 12/12 passed.

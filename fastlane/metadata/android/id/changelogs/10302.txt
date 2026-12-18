@@ -1,0 +1,6 @@
+Rilis Android pertama Si Pitung: Legends of Batavia (v1.3.2).
+• Kontrol sentuh lengkap: joystick mengambang, geser untuk membidik, tombol aksi dan panel senjata ketuk-untuk-ganti
+• Bantuan bidik ringan untuk layar sentuh
+• Musuh kini menjaga jarak serang, tidak lagi menembus kamera
+• Otomatis jeda saat aplikasi ditinggalkan
+• Bahasa Indonesia dan Inggris

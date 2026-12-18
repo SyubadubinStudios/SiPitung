@@ -346,7 +346,7 @@ public sealed class MythpunkUiSystem
         string attr = Loc.Current == GameLanguage.Indonesian ? StudioMetadata.AttributionId : StudioMetadata.AttributionEn;
         Raylib.DrawTextEx(_assets.FontDisplay, $"{attr}  •  {StudioMetadata.Version}", new Vector2(foot.X + 32f, foot.Y + 9f), 15f, 1.1f, KuninganPusaka);
 
-        string hint = Loc.Pick("[TAB] Roda Senjata   [F3] Profiler   [L] ID/EN", "[TAB] Weapon Wheel   [F3] Profiler   [L] ID/EN");
+        string hint = Platform.GameInput.TouchMode ? Loc.Pick("Ketuk panel senjata = Roda Senjata", "Tap weapon panel = Weapon Wheel") : Loc.Pick("[TAB] Roda Senjata   [F3] Profiler   [L] ID/EN", "[TAB] Weapon Wheel   [F3] Profiler   [L] ID/EN");
         float hw = Raylib.MeasureTextEx(_assets.FontDisplay, hint, 14f, 1f).X;
         Raylib.DrawTextEx(_assets.FontDisplay, hint, new Vector2(foot.X + foot.Width - hw - 18f, foot.Y + 10f), 14f, 1f, AbuMerapi);
     }
@@ -399,6 +399,7 @@ public sealed class MythpunkUiSystem
                 Loc.Pick("TERJUN KE ARENA", "DEPLOY TO REALM"), "", theme.NeonTrimColor, primary: true))
             {
                 onLaunchMatch(PendingMode, arena);
+                return; // the launch recenters the cursor; never let a second card see the same click
             }
         }
 
@@ -667,7 +668,7 @@ public sealed class MythpunkUiSystem
             Rectangle bestiaryBox = new(main.X + 20f, bottomY, halfW, bottomH);
             Raylib.DrawRectangleRounded(bestiaryBox, 0.07f, 6, new Color(14, 18, 26, 232));
             Raylib.DrawRectangleRoundedLinesEx(bestiaryBox, 0.07f, 6, 1.2f, SinarGaib);
-            Raylib.DrawTextEx(_assets.FontSerif, Loc.Pick("BESTIARY 7 MAKHLUK MITOLOGI (TANGKAP ROH [E])", "7 MYTHOLOGICAL HORRORS (SPIRIT CAPTURE [E])"),
+            Raylib.DrawTextEx(_assets.FontSerif, Platform.GameInput.Hint(Loc.Pick("BESTIARY 7 MAKHLUK MITOLOGI (TANGKAP ROH [E])", "7 MYTHOLOGICAL HORRORS (SPIRIT CAPTURE [E])")),
                 new Vector2(bestiaryBox.X + 18f, bestiaryBox.Y + 14f), 19f, 1.1f, SinarGaib);
 
             uint capMask = _saveRepo.Profile.CapturedBestiaryMask;
@@ -859,7 +860,21 @@ public sealed class MythpunkUiSystem
         DrawPusakaPanel(right, SinarGaib, 0.94f);
         Raylib.DrawTextEx(_assets.FontSerif, Loc.Pick("PANDUAN KENDALI SILAT", "SILAT CONTROLS REFERENCE"), new Vector2(right.X + 22f, right.Y + 20f), 25f, 1.3f, SinarGaib);
 
-        (string Key, string Act)[] binds =
+        (string Key, string Act)[] binds = SiPitung.Game.Platform.GameInput.TouchMode ?
+        [
+            (Loc.Pick("JOYSTICK KIRI", "LEFT STICK"), Loc.Pick("Langkah Silat 360° (sentuh di mana saja, kiri)", "360° Silat movement (touch anywhere, left)")),
+            (Loc.Pick("GESER KANAN", "RIGHT DRAG"), Loc.Pick("Membidik / Putar Kamera", "Aim / Turn Camera")),
+            (Loc.Pick("TEMBAK", "FIRE"), Loc.Pick("Tahan untuk menembak, geser untuk membidik", "Hold to fire, drag to aim")),
+            ("ALT", Loc.Pick("9 Jurus Alt-Fire Unik", "9 Unique Alt-Fires")),
+            (Loc.Pick("LOMPAT", "JUMP"), Loc.Pick("Lompat & Lompat Ganda Udara (2x)", "Jump & Aerial Double-Jump (2x)")),
+            (Loc.Pick("DASH / SAPU", "DASH / SLIDE"), Loc.Pick("Langkah Kilat / Sapu Tanah", "Lightning Dash / Combat Slide")),
+            (Loc.Pick("PANEL SENJATA", "WEAPON PANEL"), Loc.Pick("Ketuk angka = ganti senjata, ketuk panel = Roda Senjata", "Tap a number to swap, tap panel = Weapon Wheel")),
+            (Loc.Pick("TANGKIS", "PARRY"), Loc.Pick("Tangkis Pusaka (Pantul Bola Api 4x!)", "Gamelan Sonic Parry (Reflect 4x!)")),
+            (Loc.Pick("RANTAI", "HOOK"), Loc.Pick("Rantai Sabuk Betawi (Meathook Grapple)", "Sabuk Chain Meathook Grapple")),
+            ("GLORY", Loc.Pick("Glory Kill Musuh Terhuyung (+Nyawa)", "Glory Kill Staggered Demon (+HP)")),
+            (Loc.Pick("ROH", "SPIRIT"), Loc.Pick("Tangkap Roh Sekarat (+Amunisi & Kristal)", "Spirit Capture Weakened Foe (+Ammo)")),
+            ("K1 / K2 / II", Loc.Pick("Jurus Roh Khodam 1 & 2 / Jeda (Tombol Kembali)", "Roh Khodam 1 & 2 / Pause (Back button)")),
+        ] :
         [
             ("W A S D + Mouse", Loc.Pick("Langkah Silat 360° & Membidik", "360° Silat Strafe & Aim")),
             ("Space (2x)", Loc.Pick("Lompat & Lompat Ganda Udara", "Jump & Aerial Double-Jump")),
@@ -1120,7 +1135,7 @@ public sealed class MythpunkUiSystem
         Raylib.DrawRectangleRounded(shRect, 0.5f, 6, new Color(255, 255, 255, 22));
         Raylib.DrawRectangleRounded(new Rectangle(shRect.X, shRect.Y, shRect.Width * Math.Clamp(session.Shield / session.MaxShield, 0f, 1f), shRect.Height), 0.5f, 6, SinarGaib);
 
-        Raylib.DrawTextEx(_assets.FontDisplay, "DASH [SHIFT]", new Vector2(vitBox.X + 252f, vitBox.Y + 16f), 14f, 1f, KuninganPusaka);
+        Raylib.DrawTextEx(_assets.FontDisplay, Platform.GameInput.Hint("DASH [SHIFT]"), new Vector2(vitBox.X + 252f, vitBox.Y + 16f), 14f, 1f, KuninganPusaka);
         for (int d = 0; d < session.MaxDashCharges; d++)
         {
             Rectangle pip = new(vitBox.X + 252f + d * 38f, vitBox.Y + 36f, 32f, 14f);
@@ -1129,9 +1144,9 @@ public sealed class MythpunkUiSystem
         }
 
         bool parryReady = session.ParryCooldown <= 0f;
-        Raylib.DrawTextEx(_assets.FontDisplay, parryReady ? Loc.Pick("[Q] TANGKIS SIAP", "[Q] PARRY READY") : $"[Q] {session.ParryCooldown:F1}s",
+        Raylib.DrawTextEx(_assets.FontDisplay, Platform.GameInput.Hint(parryReady ? Loc.Pick("[Q] TANGKIS SIAP", "[Q] PARRY READY") : $"[Q] {session.ParryCooldown:F1}s"),
             new Vector2(vitBox.X + 252f, vitBox.Y + 64f), 14.5f, 1f, parryReady ? KuninganPusaka : AbuMerapi);
-        Raylib.DrawTextEx(_assets.FontDisplay, Loc.Pick("[G] Glory  [E] Roh", "[G] Glory  [E] Spirit"), new Vector2(vitBox.X + 252f, vitBox.Y + 88f), 14f, 1f, BaraNaga);
+        Raylib.DrawTextEx(_assets.FontDisplay, Platform.GameInput.Hint(Loc.Pick("[G] Glory  [E] Roh", "[G] Glory  [E] Spirit")), new Vector2(vitBox.X + 252f, vitBox.Y + 88f), 14f, 1f, BaraNaga);
 
         // Bottom-Right: Pusaka Arsenal, Ammo & Dual Roh Khodam Visor Module
         var wSpec = MythpunkCatalog.Weapons[(int)session.ActiveWeapon];
@@ -1153,10 +1168,12 @@ public sealed class MythpunkUiSystem
         }
 
         string k1 = session.KhodamCooldown1 <= 0f ? Loc.Pick("[Z] KHODAM 1 SIAP", "[Z] KHODAM 1 RDY") : $"[Z] {session.KhodamCooldown1:F1}s";
+        if (Platform.GameInput.TouchMode) k1 = (session.KhodamCooldown1 <= 0f ? "K1 " + Loc.Pick("SIAP", "RDY") : $"K1 {session.KhodamCooldown1:F1}s");
         string k2 = session.KhodamCooldown2 <= 0f ? Loc.Pick("[X] KHODAM 2 SIAP", "[X] KHODAM 2 RDY") : $"[X] {session.KhodamCooldown2:F1}s";
+        if (Platform.GameInput.TouchMode) k2 = (session.KhodamCooldown2 <= 0f ? "K2 " + Loc.Pick("SIAP", "RDY") : $"K2 {session.KhodamCooldown2:F1}s");
         Raylib.DrawTextEx(_assets.FontDisplay, k1, new Vector2(wpnBox.X + 18f, wpnBox.Y + 82f), 14f, 1f, session.KhodamCooldown1 <= 0f ? SinarGaib : AbuMerapi);
         Raylib.DrawTextEx(_assets.FontDisplay, k2, new Vector2(wpnBox.X + 176f, wpnBox.Y + 82f), 14f, 1f, session.KhodamCooldown2 <= 0f ? BaraNaga : AbuMerapi);
-        Raylib.DrawTextEx(_assets.FontDisplay, Loc.Pick("[TAB] Roda", "[TAB] Wheel"), new Vector2(wpnBox.X + 330f, wpnBox.Y + 82f), 14f, 1f, KuninganPusaka);
+        Raylib.DrawTextEx(_assets.FontDisplay, Platform.GameInput.Hint(Loc.Pick("[TAB] Roda", "[TAB] Wheel")), new Vector2(wpnBox.X + 330f, wpnBox.Y + 82f), 14f, 1f, KuninganPusaka);
 
         // Studio Watermark Micro-Tag at Bottom Center
         string micro = "Syubadubin Studios • Ariana Mischa Fadhila";
@@ -1173,7 +1190,7 @@ public sealed class MythpunkUiSystem
     public void DrawWeaponWheel(CombatSession session, int sw, int sh)
     {
         Vector2 center = new(sw * 0.5f, sh * 0.5f);
-        Vector2 mouse = Raylib.GetMousePosition();
+        Vector2 mouse = SiPitung.Game.Platform.GameInput.WheelPointer(center);
         Vector2 delta = mouse - center;
         float mDist = delta.Length();
         int hoveredIdx = (int)session.ActiveWeapon;
@@ -1249,7 +1266,7 @@ public sealed class MythpunkUiSystem
 
         float btnW = (box.Width - 66f) * 0.5f;
         if (DrawIslandButton(new Rectangle(box.X + 26f, box.Y + box.Height - 82f, btnW, 56f),
-            session.ArenaCleared ? Loc.Pick("WILAYAH BERIKUTNYA [R]", "NEXT REALM [R]") : Loc.Pick("COBA LAGI [R]", "RETRY ARENA [R]"),
+            Platform.GameInput.Hint(session.ArenaCleared ? Loc.Pick("WILAYAH BERIKUTNYA [R]", "NEXT REALM [R]") : Loc.Pick("COBA LAGI [R]", "RETRY ARENA [R]")),
             "", accent, primary: true))
         {
             onNextOrRetry();

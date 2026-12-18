@@ -179,6 +179,17 @@ public sealed class SaveRepository : IDisposable
 /// <summary>
 /// OpenTelemetry + Serilog observability instrumentation for frame-time, Zero-GC memory tracking, and gameplay telemetry.
 /// </summary>
+/// <summary>Forwards rendered log lines to a host callback (Android logcat).</summary>
+internal sealed class DelegateLogSink(Action<string> write) : Serilog.Core.ILogEventSink
+{
+    public void Emit(Serilog.Events.LogEvent logEvent)
+    {
+        string line = $"[{logEvent.Level}] {logEvent.RenderMessage()}";
+        if (logEvent.Exception is not null) line += " " + logEvent.Exception;
+        write(line);
+    }
+}
+
 public static class EngineTelemetry
 {
     public static readonly ActivitySource ActivitySource = new("SyubadubinStudios.SiPitung.Engine", "1.3.2");
@@ -188,13 +199,17 @@ public static class EngineTelemetry
     public static readonly Counter<long> SpiritsCapturedCounter = Meter.CreateCounter<long>("sipitung.combat.spirits_captured");
     public static readonly Histogram<double> FrameDurationMs = Meter.CreateHistogram<double>("sipitung.render.frame_ms");
 
-    public static void InitializeLogging(string logDir)
+    public static void InitializeLogging(string logDir, bool console = true, Action<string>? mirror = null)
     {
         Directory.CreateDirectory(logDir);
-        Log.Logger = new LoggerConfiguration()
-            .MinimumLevel.Information()
-            .WriteTo.Console()
-            .WriteTo.File(Path.Combine(logDir, "sipitung-.log"), rollingInterval: RollingInterval.Day)
+        var config = new LoggerConfiguration().MinimumLevel.Information();
+        // Mobile builds have no attached console: log to the rolling file (+ optional platform mirror, e.g. logcat).
+        if (console)
+            config = config.WriteTo.Console();
+        if (mirror is not null)
+            config = config.WriteTo.Sink(new DelegateLogSink(mirror));
+        Log.Logger = config
+            .WriteTo.File(Path.Combine(logDir, "sipitung-.log"), rollingInterval: RollingInterval.Day, retainedFileCountLimit: 7)
             .CreateLogger();
 
         Log.Information("{Title} initialized — {Attribution}", StudioMetadata.GameTitle, StudioMetadata.AttributionId);

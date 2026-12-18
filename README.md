@@ -74,9 +74,23 @@ Pre-built self-contained installers are available on the **[GitHub Releases](htt
 | **Linux (Ubuntu/Debian x64)** | `sipitung_1.3.2_amd64.deb` *(`sudo apt install ./sipitung_1.3.2_amd64.deb`)* | `SiPitung-v1.3.2-linux-x64-installer.tar.gz` *(extract & run `./install.sh`)* |
 | **macOS Apple Silicon (M1–M4)** | `SiPitung-v1.3.2-macos-arm64.dmg` *(drag `Si Pitung.app` to Applications)* | `SiPitung-v1.3.2-macos-arm64-installer.tar.gz` *(run `Install-SiPitung.command`)* |
 | **macOS Intel (x64)** | `SiPitung-v1.3.2-macos-x64.dmg` *(drag `Si Pitung.app` to Applications)* | `SiPitung-v1.3.2-macos-x64-installer.tar.gz` *(run `Install-SiPitung.command`)* |
+| **Android 7.0+ (arm64, OpenGL ES 3.0)** | Google Play: `SiPitung-v1.3.2-android-playstore.aab` | `SiPitung-v1.3.2-android-arm64.apk` *(sideload)* |
 | **Dedicated Co-op Server** | `SiPitung-Server-v1.3.2-win-x64.zip` | `SiPitung-Server-v1.3.2-linux-x64.tar.gz` |
 
 > To package all platform releases locally from source, run `./installer/build-releases.ps1 -Version 1.3.2`.
+
+### Android build (touch controls, Google Play ready)
+
+```powershell
+./installer/android/build-android.ps1           # libraylib.so (NDK) + upload keystore + signed .aab/.apk -> dist/android/v1.3.2/
+./installer/android/build-android.ps1 -Deploy   # also installs on a USB device, auto-approving install prompts
+```
+
+Requirements: .NET 10 SDK with the `android` workload, the Android SDK (platform 36, build-tools 36), NDK r29 and JDK 17+.
+The Android host (`src/SiPitung.Android`) is a `NativeActivity` that runs the shared game code on raylib's native thread,
+with GLES 3 shaders, a touch overlay (floating stick, drag-aim, action buttons, aim assist) and assets unpacked on first launch.
+Always test **Release** builds: Debug builds can deadlock under the Mono debugger.
+Play Store listing, screenshots, privacy policy and Console answers are in [`store/playstore/PLAY_CONSOLE_GUIDE.md`](store/playstore/PLAY_CONSOLE_GUIDE.md) and `fastlane/metadata/android/`.
 
 ---
 

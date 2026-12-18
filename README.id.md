@@ -73,9 +73,23 @@ Installer lintas platform (*self-contained*) tersedia langsung di halaman **[Git
 | **Linux (Ubuntu/Debian x64)** | `sipitung_1.3.2_amd64.deb` *(`sudo apt install ./sipitung_1.3.2_amd64.deb`)* | `SiPitung-v1.3.2-linux-x64-installer.tar.gz` *(ekstrak & jalankan `./install.sh`)* |
 | **macOS Apple Silicon (M1–M4)** | `SiPitung-v1.3.2-macos-arm64.dmg` *(seret `Si Pitung.app` ke Applications)* | `SiPitung-v1.3.2-macos-arm64-installer.tar.gz` *(jalankan `Install-SiPitung.command`)* |
 | **macOS Intel (x64)** | `SiPitung-v1.3.2-macos-x64.dmg` *(seret `Si Pitung.app` ke Applications)* | `SiPitung-v1.3.2-macos-x64-installer.tar.gz` *(jalankan `Install-SiPitung.command`)* |
+| **Android 7.0+ (arm64, OpenGL ES 3.0)** | Google Play: `SiPitung-v1.3.2-android-playstore.aab` | `SiPitung-v1.3.2-android-arm64.apk` *(sideload)* |
 | **Dedicated Co-op Server** | `SiPitung-Server-v1.3.2-win-x64.zip` | `SiPitung-Server-v1.3.2-linux-x64.tar.gz` |
 
 > Untuk membangun ulang seluruh paket installer secara lokal dari kode sumber, jalankan `./installer/build-releases.ps1 -Version 1.3.2`.
+
+### Build Android (kontrol sentuh, siap Google Play)
+
+```powershell
+./installer/android/build-android.ps1           # libraylib.so (NDK) + keystore upload + .aab/.apk bertanda tangan -> dist/android/v1.3.2/
+./installer/android/build-android.ps1 -Deploy   # sekaligus memasang ke perangkat USB (popup instalasi disetujui otomatis)
+```
+
+Kebutuhan: .NET 10 SDK dengan workload `android`, Android SDK (platform 36, build-tools 36), NDK r29, dan JDK 17+.
+Host Android (`src/SiPitung.Android`) adalah `NativeActivity` yang menjalankan kode game bersama di thread native raylib,
+dengan shader GLES 3, overlay sentuh (joystick mengambang, geser-bidik, tombol aksi, bantuan bidik), dan aset yang diekstrak saat pertama kali dijalankan.
+Selalu uji build **Release**: build Debug bisa macet (deadlock) di bawah debugger Mono.
+Listing Play Store, screenshot, kebijakan privasi, dan jawaban Play Console ada di [`store/playstore/PLAY_CONSOLE_GUIDE.md`](store/playstore/PLAY_CONSOLE_GUIDE.md) dan `fastlane/metadata/android/`.
 
 ---
 

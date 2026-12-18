@@ -316,6 +316,22 @@ public sealed class MythpunkAiSystem
                     break;
             }
 
+            // Personal space: enemies strike from melee range instead of walking into the player's capsule
+            // (otherwise their model swallows the first-person camera and crowds stack on one point).
+            float personalSpace = tr.Radius + 0.95f;
+            if (dist < personalSpace)
+            {
+                float inward = vel.Linear.X * dirToPlayer.X + vel.Linear.Z * dirToPlayer.Z;
+                if (inward > 0f)
+                {
+                    vel.Linear.X -= dirToPlayer.X * inward;
+                    vel.Linear.Z -= dirToPlayer.Z * inward;
+                }
+                float push = MathF.Min(personalSpace - dist, 6f * dt);
+                tr.Position.X -= dirToPlayer.X * push;
+                tr.Position.Z -= dirToPlayer.Z * push;
+            }
+
             // Integrate enemy physics + knockback
             vel.Knockback *= MathF.Max(0f, 1f - 7.5f * dt);
             if (!vel.Flying)

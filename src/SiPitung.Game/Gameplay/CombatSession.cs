@@ -8,6 +8,7 @@ using SiPitung.Engine.Localization;
 using SiPitung.Engine.Persistence;
 using SiPitung.Engine.Physics;
 using SiPitung.Game.Content;
+using SiPitung.Game.Platform;
 using SiPitung.Game.Rendering;
 using SiPitung.Shared;
 
@@ -175,6 +176,7 @@ public sealed class CombatSession : IDisposable
 
     public void StartMatch(GameModeKind mode, ArenaId arena)
     {
+        Serilog.Log.Information("StartMatch {Mode} {Arena}", mode, arena);
         Mode = mode;
         CurrentArena = arena;
         Theme = MythpunkCatalog.GetArenaTheme(arena);
@@ -557,34 +559,71 @@ public sealed class CombatSession : IDisposable
         Vector3 fwd = GetForwardVector();
         if (FindAimedEnemy(eye, fwd, 9.0f, 0.60f, requireGloryKillable: true).IsValid)
         {
-            AimPromptText = Loc.Pick("[G] TEBASAN JAWARA (GLORY KILL)!", "[G] GLORY KILL — EXECUTE!");
+            AimPromptText = GameInput.Hint(Loc.Pick("[G] TEBASAN JAWARA (GLORY KILL)!", "[G] GLORY KILL — EXECUTE!"));
             AimPromptColor = new Color(255, 198, 48, 255);
             return;
         }
         float capRange = (_saveRepo.Profile.SkillTreeMask & (1u << 7)) != 0 ? 22f : 14f;
         if (FindAimedEnemy(eye, fwd, capRange, 0.68f, requireCapturable: true).IsValid)
         {
-            AimPromptText = Loc.Pick("[E] TANGKAP ROH (+AMUNISI)!", "[E] CAPTURE SPIRIT (+AMMO)!");
+            AimPromptText = GameInput.Hint(Loc.Pick("[E] TANGKAP ROH (+AMUNISI)!", "[E] CAPTURE SPIRIT (+AMMO)!"));
             AimPromptColor = new Color(28, 238, 215, 255);
             return;
         }
         AimPromptText = "";
     }
 
+    /// <summary>
+    /// Touch-only aim assist: while firing, gently rotates the view toward the closest visible enemy
+    /// inside a ~20° cone (finger aiming cannot match a mouse). Never snaps, never acts on desktop.
+    /// </summary>
+    private void ApplyTouchAimAssist(float dt)
+    {
+        Vector3 eye = PlayerPos + new Vector3(0f, 1.55f, 0f);
+        Vector3 fwd = GetForwardVector();
+        float bestScore = 0.94f; // cos(~20°)
+        Vector3 bestDir = Vector3.Zero;
+        var masks = World.Masks;
+        for (int i = 0; i < masks.Length; i++)
+        {
+            if ((masks[i] & ComponentMask.Enemy) == 0 || World.Healths[i].Current <= 0f) continue;
+            ref var tr = ref World.Transforms[i];
+            Vector3 target = tr.Position + new Vector3(0f, tr.Height * 0.55f, 0f);
+            Vector3 to = target - eye;
+            float d = to.Length();
+            if (d < 0.5f || d > 42f) continue;
+            Vector3 dir = to / d;
+            float score = Vector3.Dot(dir, fwd) + (1f - d / 42f) * 0.02f; // prefer near targets on ties
+            if (score <= bestScore) continue;
+            if (Physics.RayHitsObstacle(eye, dir, d - tr.Radius, out _)) continue;
+            bestScore = score;
+            bestDir = dir;
+        }
+        if (bestDir == Vector3.Zero) return;
+
+        float targetYaw = MathF.Atan2(bestDir.X, bestDir.Z);
+        float targetPitch = MathF.Asin(Math.Clamp(bestDir.Y, -1f, 1f));
+        float dy = MathF.IEEERemainder(targetYaw - Yaw, MathF.Tau);
+        float k = 1f - MathF.Exp(-6f * dt);
+        Yaw += dy * k;
+        Pitch = Math.Clamp(Pitch + (targetPitch - Pitch) * k, -1.42f, 1.42f);
+    }
+
     private void ProcessControls(float rawDt)
     {
-        Vector2 mouseDelta = Raylib.GetMouseDelta();
+        Vector2 mouseDelta = GameInput.LookDelta;
         float sens = Math.Clamp(_saveRepo.Profile.MouseSensitivity, 0.0008f, 0.008f);
         Yaw -= mouseDelta.X * sens;
         Pitch = Math.Clamp(Pitch - mouseDelta.Y * sens, -1.42f, 1.42f);
+        if (GameInput.TouchMode && (GameInput.FireHeld || GameInput.AltFirePressed))
+            ApplyTouchAimAssist(rawDt);
 
         // Weapon Switching (1..9 + Mouse Wheel)
-        for (int k = 0; k < 9; k++)
-        {
-            if (Raylib.IsKeyPressed((KeyboardKey)((int)KeyboardKey.One + k)))
-                ActiveWeapon = (WeaponId)k;
-        }
-        float wheel = Raylib.GetMouseWheelMove();
+        int slotPressed = GameInput.WeaponSlotPressed();
+        if (slotPressed < 0 && GameInput.Touch is not null) slotPressed = GameInput.Touch.WeaponSlotTapped;
+        if (slotPressed >= 0)
+            ActiveWeapon = (WeaponId)slotPressed;
+        float wheel = GameInput.WeaponScroll;
         if (MathF.Abs(wheel) > 0.01f)
         {
             int next = ((int)ActiveWeapon + (wheel > 0 ? 1 : 8)) % 9;
@@ -592,7 +631,7 @@ public sealed class CombatSession : IDisposable
         }
 
         // Jump & Silat Double-Jump
-        if (Raylib.IsKeyPressed(KeyboardKey.Space) && JumpsRemaining > 0)
+        if (GameInput.JumpPressed && JumpsRemaining > 0)
         {
             PlayerVel.Y = JumpsRemaining == 2 ? 10.6f : 9.8f;
             JumpsRemaining--;
@@ -602,61 +641,61 @@ public sealed class CombatSession : IDisposable
         }
 
         // Langkah Kilat (Dash — Left Shift)
-        if (Raylib.IsKeyPressed(KeyboardKey.LeftShift) && DashCharges >= 1f && DashActiveTimer <= 0f)
+        if (GameInput.DashPressed && DashCharges >= 1f && DashActiveTimer <= 0f)
         {
             DashCharges -= 1f;
             DashActiveTimer = 0.19f;
             Vector3 moveDir = ReadMoveWishDir();
-            DashDirection = moveDir.LengthSquared() > 0.01f ? moveDir : GetFlatForward();
+            DashDirection = moveDir.LengthSquared() > 0.01f ? Vector3.Normalize(moveDir) : GetFlatForward();
             _assets.PlaySfx("sfx_dash_silat", 1.0f, 0.85f);
             Vfx.SpawnBatikShockwave(PlayerPos, new Color(28, 235, 218, 255), 2.5f, 0.30f);
         }
 
         // Silat Ground Slide (Left Ctrl / C)
-        if (Raylib.IsKeyPressed(KeyboardKey.LeftControl) && Grounded && SlideTimer <= 0f)
+        if (GameInput.SlidePressed && Grounded && SlideTimer <= 0f)
         {
             SlideTimer = 0.45f;
             PlayerVel += GetFlatForward() * 12f;
         }
 
         // Tangkis Pusaka (Gamelan Parry — Q)
-        if (Raylib.IsKeyPressed(KeyboardKey.Q) && ParryCooldown <= 0f)
+        if (GameInput.ParryPressed && ParryCooldown <= 0f)
         {
             TriggerSilatParry();
         }
 
         // Rantai Sabuk Meathook Grapple (F)
-        if (Raylib.IsKeyPressed(KeyboardKey.F))
+        if (GameInput.GrapplePressed)
         {
             TryLaunchRantaiGrapple();
         }
 
         // GLORY KILL! (G or V)
-        if (Raylib.IsKeyPressed(KeyboardKey.G) || Raylib.IsKeyPressed(KeyboardKey.V))
+        if (GameInput.GloryPressed)
         {
             TryPerformGloryKill();
         }
 
         // SPIRIT CAPTURE! (E)
-        if (Raylib.IsKeyPressed(KeyboardKey.E))
+        if (GameInput.CapturePressed)
         {
             TryPerformSpiritCapture();
         }
 
         // Active Roh Khodam Superpowers! (Z / X)
-        if (Raylib.IsKeyPressed(KeyboardKey.Z) && KhodamCooldown1 <= 0f)
+        if (GameInput.Khodam1Pressed && KhodamCooldown1 <= 0f)
             ActivateKhodam(_saveRepo.Profile.PrimaryKhodam, isSlot1: true);
-        if (Raylib.IsKeyPressed(KeyboardKey.X) && KhodamCooldown2 <= 0f)
+        if (GameInput.Khodam2Pressed && KhodamCooldown2 <= 0f)
             ActivateKhodam(_saveRepo.Profile.SecondaryKhodam, isSlot1: false);
 
         // Primary Fire (Left Mouse Button)
-        if (Raylib.IsMouseButtonDown(MouseButton.Left) && FireTimer <= 0f)
+        if (GameInput.FireHeld && FireTimer <= 0f)
         {
             FirePrimaryWeapon();
         }
 
         // Tactical Alt-Fire (Right Mouse Button)
-        if (Raylib.IsMouseButtonPressed(MouseButton.Right) && AltFireTimer <= 0f)
+        if (GameInput.AltFirePressed && AltFireTimer <= 0f)
         {
             FireAltWeapon();
         }
@@ -667,11 +706,12 @@ public sealed class CombatSession : IDisposable
         Vector3 wish = Vector3.Zero;
         Vector3 fwd = GetFlatForward();
         Vector3 right = GetFlatRight();
-        if (Raylib.IsKeyDown(KeyboardKey.W)) wish += fwd;
-        if (Raylib.IsKeyDown(KeyboardKey.S)) wish -= fwd;
-        if (Raylib.IsKeyDown(KeyboardKey.D)) wish += right;
-        if (Raylib.IsKeyDown(KeyboardKey.A)) wish -= right;
-        return wish.LengthSquared() > 0.001f ? Vector3.Normalize(wish) : Vector3.Zero;
+        Vector2 axis = GameInput.MoveAxis;
+        wish += fwd * axis.Y + right * axis.X;
+        float len = wish.Length();
+        if (len < 0.03f) return Vector3.Zero;
+        // Analog joystick keeps partial-tilt walking speed; keyboard diagonals are normalized.
+        return len > 1f ? wish / len : (GameInput.TouchMode ? wish : wish / len);
     }
 
     private void UpdatePlayerMovement(float dt)
@@ -1679,8 +1719,26 @@ public sealed class CombatSession : IDisposable
             Health = 0f;
             PlayerDefeated = true;
             _saveRepo.SaveProfile();
-            Announce(Loc.Pick("PENDEKAR GUGUR — TEKAN [R] UNTUK BANGKIT", "PENDEKAR FALLEN — PRESS [R] TO RISE AGAIN"), 8f);
+            Announce(GameInput.TouchMode ? Loc.Pick("PENDEKAR GUGUR — KETUK COBA LAGI", "PENDEKAR FALLEN — TAP RETRY") : Loc.Pick("PENDEKAR GUGUR — TEKAN [R] UNTUK BANGKIT", "PENDEKAR FALLEN — PRESS [R] TO RISE AGAIN"), 8f);
         }
+    }
+
+    /// <summary>Compact live-state line for platform diagnostics (Android logcat perf trace).</summary>
+    public string DebugSummary()
+    {
+        int alive = 0;
+        float nearest = float.MaxValue;
+        Vector3 nearestPos = Vector3.Zero;
+        var masks = World.Masks;
+        for (int i = 0; i < masks.Length; i++)
+        {
+            if ((masks[i] & ComponentMask.Enemy) == 0 || World.Healths[i].Current <= 0f) continue;
+            alive++;
+            Vector3 p = World.Transforms[i].Position;
+            float d = Vector3.Distance(p, PlayerPos);
+            if (d < nearest) { nearest = d; nearestPos = p; }
+        }
+        return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"arena={CurrentArena} wave={CurrentWave} hp={Health:F0} shield={Shield:F0} player=({PlayerPos.X:F1},{PlayerPos.Y:F1},{PlayerPos.Z:F1}) enemies={alive} nearest={(alive > 0 ? nearest : -1f):F1}@({nearestPos.X:F1},{nearestPos.Y:F1},{nearestPos.Z:F1}) cleared={ArenaCleared} defeated={PlayerDefeated}");
     }
 
     public bool TryGetActiveBoss(out BossKind boss, out float hpRatio, out int phase)

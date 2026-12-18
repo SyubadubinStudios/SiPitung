@@ -1,0 +1,38 @@
+Jakarta, 2085. Pusaka suci Keris Naga Sasra telah pecah, dan tabir antara alam nyata dan alam gaib terkoyak. Makhluk-makhluk legenda Nusantara membanjiri jalanan kota yang bermandikan neon. Hanya satu pendekar yang mampu menghalau mereka: Si Pitung, jawara silat dari Batavia, bangkit kembali.
+
+Si Pitung: Legends of Batavia adalah game tembak-tembakan orang pertama (FPS) arena yang cepat dan agresif, memadukan gerak Pencak Silat dengan mitologi Indonesia dalam dunia cyber-mythpunk.
+
+⚔️ PERTARUNGAN SILAT
+• Langkah Kilat (dash), sapu tanah dan lompat ganda udara membuatmu terus bergerak
+• Tangkis Gamelan memantulkan bola api kembali ke arah musuh
+• Tebasan Jawara (Glory Kill): habisi musuh yang terhuyung dalam gerak lambat untuk memulihkan nyawa
+• Tangkap Roh: segel roh yang melemah dengan sinar Jimat untuk mengisi amunisi dan kristal
+• Rantai Sabuk Betawi menarikmu langsung ke tengah pertempuran
+
+🗡️ 9 SENJATA PUSAKA NUSANTARA
+Golok Petir, Bedil laras ganda, Keris Naga Api, Meriam Majapahit, Cakram Garuda, Sumpit Dayak, Angklung Sonik, Bambu Runcing, dan Keris Naga Sasra yang legendaris. Setiap pusaka punya jurus tembakan alternatif sendiri, dan Roda Senjata gerak lambat memudahkan ganti senjata di tengah laga.
+
+🧿 KEKUATAN ROH KHODAM
+Pasang dua roh tangkapan, misalnya Jeritan Kuntilanak atau Hantaman Genderuwo, lalu lepaskan di saat yang tepat.
+
+🌋 6 MEDAN LAGA, 5 BOSS MITOLOGI
+Bertarung di Jakarta Neraka 2085, Kota Tua Batavia, Hutan Kabut Kalimantan, Kawah Gunung Bromo, Samudra Laut Selatan, hingga Puncak Astral Candi Borobudur, melawan penguasa wilayah multi-fase seperti Raja Genderuwo Jakarta dan Panglima Laut Selatan.
+
+🎮 MODE PERMAINAN
+• Kampanye Cerita melintasi enam wilayah
+• Boss Rush melawan seluruh penguasa wilayah berturut-turut
+• Pohon jurus, kodeks koleksi dan bestiary 7 makhluk mitologi
+
+📱 DIRANCANG UNTUK LAYAR SENTUH
+Joystick gerak mengambang, geser untuk membidik, tombol tembak yang sekaligus bisa membidik, bantuan bidik ringan, panel senjata ketuk-untuk-ganti, serta tombol khusus untuk tangkis, rantai, Glory Kill, Tangkap Roh dan jurus Khodam.
+
+🇮🇩 DWIBAHASA
+Teks dan suara lengkap dalam Bahasa Indonesia dan Inggris, bisa diganti kapan saja.
+
+• Main offline sendirian, tanpa akun
+• Tanpa iklan, tanpa pembelian dalam aplikasi
+• Progres tersimpan di perangkatmu
+
+Membutuhkan perangkat dengan OpenGL ES 3.0 dan prosesor 64-bit (arm64). Disarankan ponsel kelas menengah atau tablet terbaru agar permainan lancar.
+
+Dibuat oleh Ariana Mischa Fadhila dari Syubadubin Studios.

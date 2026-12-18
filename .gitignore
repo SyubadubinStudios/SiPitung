@@ -440,3 +440,10 @@ error/
 .DS_Store
 Thumbs.db
 
+
+# Android release signing (Google Play upload key) — never commit, back up securely
+installer/android/keystore/
+*.keystore
+*.jks
+# Android build outputs
+dist/android/

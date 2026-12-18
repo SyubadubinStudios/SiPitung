@@ -88,7 +88,7 @@ public sealed class AssetBank : IFmodAudioAdapter, IDisposable
         TexWhitePixel = Raylib.LoadTextureFromImage(whiteImg);
         Raylib.UnloadImage(whiteImg);
 
-        PbrShader = Raylib.LoadShader(
+        PbrShader = LoadShaderPortable(
             Path.Combine(assetRoot, "shaders", "mythpunk_pbr.vs"),
             Path.Combine(assetRoot, "shaders", "mythpunk_pbr.fs"));
         unsafe
@@ -96,7 +96,7 @@ public sealed class AssetBank : IFmodAudioAdapter, IDisposable
             PbrShader.Locs[(int)ShaderLocationIndex.VectorView] = Raylib.GetShaderLocation(PbrShader, "uViewPos");
         }
 
-        PbrInstancedShader = Raylib.LoadShader(
+        PbrInstancedShader = LoadShaderPortable(
             Path.Combine(assetRoot, "shaders", "mythpunk_instanced.vs"),
             Path.Combine(assetRoot, "shaders", "mythpunk_pbr.fs"));
         unsafe
@@ -106,7 +106,7 @@ public sealed class AssetBank : IFmodAudioAdapter, IDisposable
             PbrInstancedShader.Locs[(int)ShaderLocationIndex.VectorView] = Raylib.GetShaderLocation(PbrInstancedShader, "uViewPos");
         }
 
-        PostFxShader = Raylib.LoadShader(null, Path.Combine(assetRoot, "shaders", "mythpunk_postfx.fs"));
+        PostFxShader = LoadShaderPortable(null, Path.Combine(assetRoot, "shaders", "mythpunk_postfx.fs"));
 
         FontDisplay = LoadFontSafe(Path.Combine(assetRoot, "fonts", "display_tactical.ttf"), 64);
         FontSerif = LoadFontSafe(Path.Combine(assetRoot, "fonts", "serif_pusaka.ttf"), 64);
@@ -508,6 +508,36 @@ public sealed class AssetBank : IFmodAudioAdapter, IDisposable
             }
         }
         return model;
+    }
+
+    /// <summary>
+    /// Loads a shader pair; on OpenGL ES 3 (Android) the desktop GLSL 330 sources are rewritten
+    /// to GLSL ES 300 with explicit precision qualifiers so the same .vs/.fs files ship everywhere.
+    /// </summary>
+    private static unsafe Shader LoadShaderPortable(string? vsPath, string? fsPath)
+    {
+        if (!OperatingSystem.IsAndroid())
+            return Raylib.LoadShader(vsPath, fsPath);
+
+        byte[]? vs = vsPath is not null && File.Exists(vsPath) ? ToGlslEs(File.ReadAllText(vsPath)) : null;
+        byte[]? fs = fsPath is not null && File.Exists(fsPath) ? ToGlslEs(File.ReadAllText(fsPath)) : null;
+        fixed (byte* pVs = vs)
+        fixed (byte* pFs = fs)
+        {
+            return Raylib.LoadShaderFromMemory((sbyte*)pVs, (sbyte*)pFs);
+        }
+    }
+
+    private static byte[] ToGlslEs(string source)
+    {
+        string body = source.Replace("\r\n", "\n");
+        int firstNl = body.IndexOf('\n');
+        if (body.StartsWith("#version", StringComparison.Ordinal) && firstNl >= 0)
+            body = body[(firstNl + 1)..];
+        string es = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n" + body;
+        byte[] utf8 = System.Text.Encoding.UTF8.GetBytes(es);
+        Array.Resize(ref utf8, utf8.Length + 1); // NUL terminator
+        return utf8;
     }
 
     public static string DiscoverAssetRoot()

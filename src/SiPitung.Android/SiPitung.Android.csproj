@@ -1,0 +1,82 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Si Pitung: Legends of Batavia — Android (Google Play) host
+    Created by Ariana Mischa Fadhila from Syubadubin Studios
+
+    Hosts the exact same game code as the desktop build (linked from ../SiPitung.Game) inside a
+    NativeActivity running raylib 5.5 (OpenGL ES 3.0). libraylib.so is produced by
+    installer/android/build-raylib-android.ps1.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>SiPitung.Android</RootNamespace>
+    <AssemblyName>SiPitung.Android</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+
+    <!-- Google Play identity -->
+    <ApplicationId>com.syubadubin.sipitung</ApplicationId>
+    <ApplicationTitle>Si Pitung</ApplicationTitle>
+    <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
+    <!-- versionCode = MAJOR*10000 + MINOR*100 + PATCH (1.3.2 -> 10302) -->
+    <ApplicationVersion>10302</ApplicationVersion>
+
+    <!-- raylib is built for arm64-v8a (all Play-certified 64-bit phones/tablets/Chromebooks on ARM) -->
+    <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
+
+    <!-- Reflection-heavy libs (LiteDB, SignalR, Serilog) are left untouched by the trimmer -->
+    <TrimMode>partial</TrimMode>
+    <SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
+    <NoWarn>$(NoWarn);CA1416;CS1591;NU1902;NU1903;XA4211;CA1422;IL2026;IL2104;IL3053</NoWarn>
+    <AndroidUseAssemblyStore>true</AndroidUseAssemblyStore>
+    <AndroidEnableSGenConcurrent>true</AndroidEnableSGenConcurrent>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+    <AndroidStoreUncompressedFileExtensions>.so;.glb;.png;.ttf</AndroidStoreUncompressedFileExtensions>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <!-- Google Play needs an .aab; the .apk is kept for direct installs / QA devices -->
+    <AndroidPackageFormats>aab;apk</AndroidPackageFormats>
+    <RunAOTCompilation>true</RunAOTCompilation>
+    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+    <DebugType>portable</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <AndroidCreatePackagePerAbi>false</AndroidCreatePackagePerAbi>
+  </PropertyGroup>
+
+  <!-- Release signing (values come from installer/android/keystore/signing.props, never committed) -->
+  <Import Project="..\..\installer\android\keystore\signing.props" Condition="Exists('..\..\installer\android\keystore\signing.props')" />
+  <PropertyGroup Condition="'$(Configuration)' == 'Release' And '$(SiPitungKeystore)' != ''">
+    <AndroidKeyStore>true</AndroidKeyStore>
+    <AndroidSigningKeyStore>$(SiPitungKeystore)</AndroidSigningKeyStore>
+    <AndroidSigningKeyAlias>$(SiPitungKeyAlias)</AndroidSigningKeyAlias>
+    <AndroidSigningKeyPass>$(SiPitungKeyPass)</AndroidSigningKeyPass>
+    <AndroidSigningStorePass>$(SiPitungStorePass)</AndroidSigningStorePass>
+  </PropertyGroup>
+
+  <!-- Shared game code: compiled straight from the desktop project so both builds stay identical -->
+  <ItemGroup>
+    <Compile Include="..\SiPitung.Game\**\*.cs" Exclude="..\SiPitung.Game\obj\**;..\SiPitung.Game\bin\**" LinkBase="Game" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SiPitung.Shared\SiPitung.Shared.csproj" />
+    <ProjectReference Include="..\SiPitung.Engine\SiPitung.Engine.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Raylib-cs" Version="7.0.1" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.5" />
+  </ItemGroup>
+
+  <!-- Native raylib 5.5 (PLATFORM_ANDROID, GLES3): lib\arm64-v8a\libraylib.so is picked up automatically
+       by the .NET for Android lib\<abi>\ convention. -->
+
+  <!-- Game content packed under assets/gamedata/ and unpacked to private storage on first launch -->
+  <ItemGroup>
+    <AndroidAsset Include="..\..\assets\**\*" Exclude="..\..\assets\art\SiPitung.ico;..\..\assets\art\SiPitung.icns" Link="Assets\gamedata\%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

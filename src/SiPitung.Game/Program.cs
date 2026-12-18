@@ -5,39 +5,93 @@ using Serilog;
 using SiPitung.Engine.Localization;
 using SiPitung.Engine.Persistence;
 using SiPitung.Game.Gameplay;
+using SiPitung.Game.Platform;
 using SiPitung.Game.Rendering;
 using SiPitung.Game.Ui;
 using SiPitung.Shared;
 
 namespace SiPitung.Game;
 
+/// <summary>Host-supplied launch options (desktop uses defaults; Android passes storage paths, logical resolution and touch mode).</summary>
+public sealed class GameLaunchOptions
+{
+    public string[] Args { get; init; } = [];
+    public string? AssetRoot { get; init; }
+    public string? DataRoot { get; init; }
+    public int? LogicalWidth { get; init; }
+    public int? LogicalHeight { get; init; }
+    public bool TouchControls { get; init; }
+    public int TargetFps { get; init; } = 120;
+    /// <summary>Runs right after the window/GL context exists (e.g. Android first-run asset unpacking with a progress screen).</summary>
+    public Func<bool>? PrepareAssetsWithWindow { get; init; }
+    /// <summary>Optional boot-stage tracer (Android routes it to logcat).</summary>
+    public Action<string>? Trace { get; init; }
+}
+
 public static class Program
 {
-    public static int Main(string[] args)
-    {
-        string assetRoot = AssetBank.DiscoverAssetRoot();
-        string projectRoot = Directory.GetParent(assetRoot)?.FullName ?? Directory.GetCurrentDirectory();
-        string dataRoot = ResolveWritableDataRoot(projectRoot);
+    public static int Main(string[] args) => Run(new GameLaunchOptions { Args = args });
 
-        EngineTelemetry.InitializeLogging(Path.Combine(dataRoot, "logs"));
+    private static Action<string>? s_trace;
+
+    /// <summary>Mouse-look cursor capture (desktop only: on touch screens raylib would warp the pointer to the centre).</summary>
+    private static void CursorLock(bool locked)
+    {
+        if (GameInput.TouchMode) return;
+        if (locked) Raylib.DisableCursor();
+        else if (Raylib.IsCursorHidden()) Raylib.EnableCursor();
+    }
+
+    public static int Run(GameLaunchOptions options)
+    {
+        string[] args = options.Args;
+        bool mobile = OperatingSystem.IsAndroid() || options.TouchControls;
+        string assetRoot = options.AssetRoot ?? AssetBank.DiscoverAssetRoot();
+        string projectRoot = Directory.GetParent(assetRoot)?.FullName ?? Directory.GetCurrentDirectory();
+        string dataRoot = options.DataRoot ?? ResolveWritableDataRoot(projectRoot);
+        Directory.CreateDirectory(dataRoot);
+        options.Trace?.Invoke($"Boot: assets={assetRoot} data={dataRoot}");
+
+        // Android: the UI thread blocks in onStart/onResume until raylib's native-activity thread pumps
+        // lifecycle events, which first happens inside InitWindow(). Open the window before any other
+        // heavy managed initialization so the two threads never wait on each other.
+        if (!mobile)
+            EngineTelemetry.InitializeLogging(Path.Combine(dataRoot, "logs"));
 
         bool captureScreenshots = args.Contains("--capture-screenshots", StringComparer.OrdinalIgnoreCase);
         bool smokeTest = args.Contains("--smoke-test", StringComparer.OrdinalIgnoreCase);
         if (args.Contains("--en", StringComparer.OrdinalIgnoreCase))
             Loc.Current = GameLanguage.English;
 
-        int winW = 1280;
-        int winH = 720;
+        int winW = options.LogicalWidth ?? 1280;
+        int winH = options.LogicalHeight ?? 720;
 
-        ConfigFlags flags = ConfigFlags.Msaa4xHint | ConfigFlags.ResizableWindow | ConfigFlags.VSyncHint;
+        ConfigFlags flags = ConfigFlags.Msaa4xHint | ConfigFlags.VSyncHint;
+        if (!mobile)
+            flags |= ConfigFlags.ResizableWindow;
         if (captureScreenshots || smokeTest)
             flags |= ConfigFlags.HiddenWindow;
         Raylib.SetConfigFlags(flags);
         Raylib.InitWindow(winW, winH, $"{StudioMetadata.GameTitle} — {StudioMetadata.StudioName}");
         Raylib.SetExitKey(KeyboardKey.Null);
-        Raylib.SetTargetFPS(120);
+        Raylib.SetTargetFPS(options.TargetFps);
+        GameInput.TouchMode = mobile;
+        options.Trace?.Invoke($"Boot: window {Raylib.GetScreenWidth()}x{Raylib.GetScreenHeight()} ready");
+        if (mobile)
+        {
+            EngineTelemetry.InitializeLogging(Path.Combine(dataRoot, "logs"), console: false, mirror: options.Trace);
+            options.Trace?.Invoke("Boot: logging ready");
+        }
 
-        if (!captureScreenshots && !smokeTest)
+        if (options.PrepareAssetsWithWindow is not null && !options.PrepareAssetsWithWindow())
+        {
+            Log.Error("Asset preparation failed; shutting down.");
+            Raylib.CloseWindow();
+            Log.CloseAndFlush();
+            return 2;
+        }
+
+        if (!captureScreenshots && !smokeTest && !mobile)
         {
             string iconPath = Path.Combine(assetRoot, "art", "gunungan_emblem.png");
             if (File.Exists(iconPath))
@@ -62,6 +116,9 @@ public static class Program
             using var renderer = new MythpunkWorldRenderer(assets, captureScreenshots ? 1600 : winW, captureScreenshots ? 900 : winH);
             renderer.PostProcessingEnabled = saveRepo.Profile.PostProcessingEnabled;
             var ui = new MythpunkUiSystem(assets, saveRepo);
+            options.Trace?.Invoke("Boot: assets, session, renderer & UI ready");
+            if (mobile)
+                GameInput.Touch = new TouchControls(assets);
 
             if (captureScreenshots)
             {
@@ -83,12 +140,14 @@ public static class Program
                 return 0;
             }
 
+            s_trace = options.Trace;
             RunInteractiveGameLoop(dataRoot, saveRepo, assets, session, renderer, ui);
             saveRepo.SaveProfile();
             return 0;
         }
         finally
         {
+            GameInput.Touch = null;
             // All GPU resources (FBOs, shaders, textures, meshes) are disposed BEFORE closing the OpenGL context!
             Raylib.CloseWindow();
             Log.CloseAndFlush();
@@ -137,15 +196,44 @@ public static class Program
         {
             session.StartMatch(mode, arena);
             ui.CurrentScreen = AppScreen.Playing;
-            Raylib.DisableCursor();
+            CursorLock(true);
         }
 
         var swTimer = Stopwatch.StartNew();
         bool quitRequested = false;
+        double lastFrameAt = 0;
+        double perfWindowStart = 0;
+        int perfFrames = 0;
+        TouchControls? touch = GameInput.Touch;
 
         while (!Raylib.WindowShouldClose() && !quitRequested)
         {
-            float dt = Math.Clamp(Raylib.GetFrameTime(), 0.0005f, 0.05f);
+            float rawFrame = Raylib.GetFrameTime();
+            float dt = Math.Clamp(rawFrame, 0.0005f, 0.05f);
+
+            // Mobile: returning from the background (home button, notification shade, call) auto-pauses combat.
+            double now = swTimer.Elapsed.TotalSeconds;
+            if (touch is not null && lastFrameAt > 0 && now - lastFrameAt > 0.5 && ui.CurrentScreen == AppScreen.Playing
+                && !session.PlayerDefeated && !session.ArenaCleared)
+            {
+                session.WeaponWheelOpen = false;
+                ui.CurrentScreen = AppScreen.Paused;
+                saveRepo.SaveProfile();
+            }
+            lastFrameAt = now;
+            perfFrames++;
+
+            if (s_trace is not null && now - perfWindowStart >= 10.0)
+            {
+                s_trace(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                    $"Perf: {perfFrames / (now - perfWindowStart):F1} FPS, screen={ui.CurrentScreen}, managed={GC.GetTotalMemory(false) / (1024 * 1024)} MB"));
+                if (ui.CurrentScreen == AppScreen.Playing)
+                    s_trace("State: " + session.DebugSummary());
+                perfFrames = 0;
+                perfWindowStart = now;
+            }
+            touch?.Update(Raylib.GetScreenWidth(), Raylib.GetScreenHeight(), ui.CurrentScreen == AppScreen.Playing);
+
             float elapsed = (float)swTimer.Elapsed.TotalSeconds;
             int sw = Raylib.GetScreenWidth();
             int sh = Raylib.GetScreenHeight();
@@ -169,7 +257,7 @@ public static class Program
                 bool matchEnded = session.PlayerDefeated || session.ArenaCleared;
                 if (matchEnded)
                 {
-                    if (Raylib.IsCursorHidden()) Raylib.EnableCursor();
+                    CursorLock(false);
                     if (Raylib.IsKeyPressed(KeyboardKey.R))
                     {
                         ArenaId nextArena = session.ArenaCleared
@@ -178,29 +266,34 @@ public static class Program
                         LaunchArena(session.Mode, nextArena);
                     }
                 }
-                else if (Raylib.IsKeyPressed(KeyboardKey.Escape))
+                else if (GameInput.PausePressed)
                 {
                     session.WeaponWheelOpen = false;
                     ui.CurrentScreen = AppScreen.Paused;
-                    Raylib.EnableCursor();
+                    CursorLock(false);
                 }
                 else
                 {
                     // DOOM-Style Hold [TAB] or Middle Mouse for Slow-Mo Radial Pusaka Weapon Wheel!
-                    bool wantWheel = Raylib.IsKeyDown(KeyboardKey.Tab) || Raylib.IsMouseButtonDown(MouseButton.Middle);
+                    bool wantWheel = GameInput.WeaponWheelWanted;
                     if (wantWheel != session.WeaponWheelOpen)
                     {
                         session.WeaponWheelOpen = wantWheel;
-                        if (wantWheel) Raylib.EnableCursor();
-                        else Raylib.DisableCursor();
+                        if (wantWheel) CursorLock(false);
+                        else CursorLock(true);
                     }
                     session.HandlePlayerInputAndUpdate(dt, acceptInput: true);
                 }
             }
-            else if (ui.CurrentScreen == AppScreen.Paused && Raylib.IsKeyPressed(KeyboardKey.Escape))
+            else if (ui.CurrentScreen == AppScreen.Paused && GameInput.PausePressed)
             {
                 ui.CurrentScreen = AppScreen.Playing;
-                Raylib.DisableCursor();
+                CursorLock(true);
+            }
+            else if (touch is not null && ui.CurrentScreen != AppScreen.MainMenu && Raylib.IsKeyPressed(KeyboardKey.Back))
+            {
+                // Android back button walks out of sub-menus to the main menu.
+                ui.CurrentScreen = AppScreen.MainMenu;
             }
 
             // Render rotating 3D Armory weapon preview BEFORE BeginDrawing so FBO stays cleanly separated!
@@ -248,6 +341,8 @@ public static class Program
                     var cam = session.BuildCamera();
                     renderer.RenderCombatFrame(session, cam, sw, sh);
                     ui.DrawCombatHud(session, cam, sw, sh);
+                    touch?.Draw(session);
+                    touch?.AfterWheelDrawn();
                     ui.DrawProfilerOverlay(session, renderer, sw);
                     ui.DrawMatchEndOverlay(session, sw, sh, () =>
                     {
@@ -258,7 +353,7 @@ public static class Program
                     }, () =>
                     {
                         ui.CurrentScreen = AppScreen.MainMenu;
-                        Raylib.EnableCursor();
+                        CursorLock(false);
                     });
                     break;
                 }
@@ -271,15 +366,15 @@ public static class Program
                     DrawPauseModal(ui, sw, sh, () =>
                     {
                         ui.CurrentScreen = AppScreen.Playing;
-                        Raylib.DisableCursor();
+                        CursorLock(true);
                     }, () =>
                     {
                         ui.CurrentScreen = AppScreen.Settings;
-                        Raylib.EnableCursor();
+                        CursorLock(false);
                     }, () =>
                     {
                         ui.CurrentScreen = AppScreen.MainMenu;
-                        Raylib.EnableCursor();
+                        CursorLock(false);
                     });
                     break;
                 }
@@ -297,7 +392,7 @@ public static class Program
         ui.DrawEyebrowBadge(new Vector2(box.X + 24f, box.Y + 22f), Loc.Pick("PERTEMPURAN DIJEDA", "COMBAT PAUSED"), MythpunkUiSystem.KuninganPusaka);
 
         if (ui.DrawIslandButton(new Rectangle(box.X + 24f, box.Y + 66f, box.Width - 48f, 52f),
-            Loc.Pick("LANJUTKAN PERTARUNGAN", "RESUME COMBAT"), "[ESC]", MythpunkUiSystem.KuninganPusaka, primary: true))
+            Loc.Pick("LANJUTKAN PERTARUNGAN", "RESUME COMBAT"), GameInput.Hint("[ESC]"), MythpunkUiSystem.KuninganPusaka, primary: true))
         {
             onResume();
         }
@@ -307,7 +402,7 @@ public static class Program
             onSettings();
         }
         if (ui.DrawIslandButton(new Rectangle(box.X + 24f, box.Y + 194f, box.Width - 48f, 52f),
-            Loc.Pick("GANTI BAHASA (ID / EN)", "SWITCH LANGUAGE (ID / EN)"), "[L]", MythpunkUiSystem.GiokSakti))
+            Loc.Pick("GANTI BAHASA (ID / EN)", "SWITCH LANGUAGE (ID / EN)"), GameInput.Hint("[L]"), MythpunkUiSystem.GiokSakti))
         {
             ui.ToggleLanguage();
         }

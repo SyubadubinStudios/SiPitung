@@ -1,0 +1,6 @@
+First Android release of Si Pitung: Legends of Batavia (v1.3.2).
+• Full touch controls: floating move stick, drag-to-aim, action buttons and tap-to-swap weapon panel
+• Gentle aim assist for touch screens
+• Enemies now keep melee distance instead of clipping into the camera
+• Pauses automatically when you leave the app
+• Bahasa Indonesia and English
